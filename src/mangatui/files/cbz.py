@@ -1,4 +1,5 @@
 """CBZ metadata via ComicInfo.xml. Unknown tags survive."""
+import json
 import os
 import tempfile
 import xml.etree.ElementTree as ET
@@ -31,7 +32,10 @@ def pages(path):
 
 def read(path):
     with zipfile.ZipFile(path) as z:
-        r = _root(z)
+        return from_root(_root(z))
+
+
+def from_root(r):
     g = lambda t: (r.findtext(t) or '').strip()
     m = Meta(title=g('Title'), series=g('Series'), publisher=g('Publisher'), comments=g('Summary'),
              authors=_split(g('Writer')), tags=_split(g('Genre')))
@@ -47,6 +51,19 @@ def read(path):
     if 'coleccion.php?id=' in web:
         m.identifiers['listadomanga'] = web.rsplit('=', 1)[1]
     return m
+
+
+def comic_book_info(m):
+    """ComicBookInfo/1.0 JSON for the zip comment. Calibre reads this, not ComicInfo.xml."""
+    d = {'series': m.series, 'title': m.title, 'publisher': m.publisher, 'comments': m.comments, 'tags': m.tags,
+         'credits': [{'person': a, 'role': 'Writer'} for a in m.authors],
+         'language': ISO3TO1.get(m.languages[0], m.languages[0]) if m.languages else ''}
+    if m.series_index is not None:
+        d['issue'] = d['volume'] = int(m.series_index)
+    if m.pubdate:
+        d['publicationYear'], d['publicationMonth'] = m.pubdate.year, m.pubdate.month
+    d = {k: v for k, v in d.items() if v not in ('', [], None)}
+    return json.dumps({'appID': 'mangatui', 'ComicBookInfo/1.0': d}, ensure_ascii=False).encode()
 
 
 def _set(r, tag, val):
@@ -97,6 +114,7 @@ def write(path, m, fields, cover=None, cover_ext='.jpg', rtl=None):
         os.close(fd)
         try:
             with zipfile.ZipFile(tmp, 'w') as out:
+                out.comment = comic_book_info(from_root(r))
                 for item in z.infolist():
                     if item.filename == INFO or (cover and item.filename.startswith(COVER_PREFIX)):
                         continue

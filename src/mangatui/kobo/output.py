@@ -60,6 +60,7 @@ def _cbz(dst, jpegs, m, o):
             z.writestr('%04d.jpg' % n, b, zipfile.ZIP_STORED)
         r = ET.Element('ComicInfo')
         cbz.apply(r, m, FIELDS, o.rtl)
+        z.comment = cbz.comic_book_info(cbz.from_root(r))
         ET.SubElement(r, 'PageCount').text = str(n)
         ET.indent(r)
         z.writestr(cbz.INFO, ET.tostring(r, encoding='utf-8', xml_declaration=True), zipfile.ZIP_DEFLATED)
