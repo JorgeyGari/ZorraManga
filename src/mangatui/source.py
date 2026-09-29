@@ -36,6 +36,17 @@ def split_title(title):
     return title, None
 
 
+SUBTITLE_RE = re.compile(r'^(.*?\S)\s+(?:(?:n[º°o]|vol(?:umen)?\.?|tomo|#)\s*)?(\d+)\s+[-–:]\s+\S.*$', re.I)
+
+
+def guess(stem):
+    """Filename stem -> (series, volume). 'Pokémon 04 - Amarillo 2' -> ('Pokémon', 4)."""
+    m = SUBTITLE_RE.match(stem.strip())
+    if m:  # 'Series NN - Subtitle': NN is the volume, subtitle is an arc/edition name
+        return m.group(1), int(m.group(2))
+    return split_title(stem)
+
+
 def parse_index(text):
     """Letter page -> [(collection_id, title)]"""
     out = {}

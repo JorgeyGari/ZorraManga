@@ -41,3 +41,12 @@ def test_plain_cover_markup():
     w = p2['volumes'][0]
     assert (w['num'], w['month'], w['year']) == (1, 10, 2015)
     assert w['cover'].startswith(lm.COVER) and w['cover'].endswith('.jpg')
+
+
+def test_guess():
+    assert lm.guess('Pokémon 04 - Amarillo 2') == ('Pokémon', 4)
+    assert lm.guess('Bleach nº12 - El comienzo') == ('Bleach', 12)
+    assert lm.guess('ESPERO QUE SEAS FELIZ ZORRA 005') == ('ESPERO QUE SEAS FELIZ ZORRA', 5)
+    assert lm.guess('Bleach 3') == ('Bleach', 3)
+    assert lm.guess('Dr. Stone - Reboot') == ('Dr. Stone - Reboot', None)
+    assert lm.guess('Fullmetal Alchemist - Vol 2') == ('Fullmetal Alchemist', 2)

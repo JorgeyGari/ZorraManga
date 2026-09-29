@@ -82,7 +82,7 @@ def make_job(path):
     if path.lower().endswith('.cbr'):
         path = cbr.to_cbz(path)  # ponytail: blocks UI for a few seconds
     cur = files.read(path)
-    series, vol = source.split_title(clean_name(os.path.splitext(os.path.basename(path))[0]))
+    series, vol = source.guess(clean_name(os.path.splitext(os.path.basename(path))[0]))
     if cur.series:
         series = cur.series
     if vol is None and cur.series_index:
