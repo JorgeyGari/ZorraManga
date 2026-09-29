@@ -17,4 +17,7 @@ class Meta:
     cover_url: str = ''
 
 
-FIELDS = ('title', 'authors', 'series', 'series_index', 'publisher', 'pubdate', 'comments', 'tags', 'languages')
+FIELDS = ('title', 'authors', 'series', 'series_index', 'publisher', 'pubdate', 'comments', 'tags', 'languages', 'identifiers')
+ISO3TO1 = {'spa': 'es', 'cat': 'ca', 'eus': 'eu', 'glg': 'gl'}
+ISO1TO3 = {v: k for k, v in ISO3TO1.items()}
+LISTADO_URL = 'https://www.listadomanga.es/coleccion.php?id=%s'
