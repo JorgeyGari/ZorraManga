@@ -33,6 +33,7 @@ def test_cbz_output(tmp_path):
     r = cbz.read(dst)
     assert r.title == 'Bleach 1' and r.series_index == 1.0 and r.publisher == ''  # publisher unchecked
     assert len(cbz.pages(src)) == 2  # source untouched
+    assert b'ComicBookInfo' in zipfile.ZipFile(dst).comment
 
 
 def test_kepub_output(tmp_path):

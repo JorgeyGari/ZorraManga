@@ -38,3 +38,15 @@ def test_cover_replaced_not_duplicated(tmp_path):
     for _ in range(2):
         cbz.write(p, Meta(), [], cover=b'c')
     assert cbz.pages(p) == ['0000-cover.jpg', '001.jpg', '002.jpg']
+
+
+def test_zip_comment_for_calibre(tmp_path):
+    import json
+    p = make(tmp_path)
+    m = Meta(title='Bleach 1', authors=['Tite Kubo'], series='Bleach', series_index=1.0, publisher='Glénat',
+             pubdate=datetime(2006, 6, 1, tzinfo=timezone.utc), languages=['spa'])
+    cbz.write(p, m, FIELDS)
+    with zipfile.ZipFile(p) as z:
+        d = json.loads(z.comment)['ComicBookInfo/1.0']
+    assert (d['series'], d['issue'], d['publicationYear'], d['language']) == ('Bleach', 1, 2006, 'es')
+    assert d['credits'] == [{'person': 'Tite Kubo', 'role': 'Writer'}]
