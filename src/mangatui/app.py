@@ -14,12 +14,13 @@ from textual.widgets import (Button, Checkbox, Footer, Header, Input, Label, Opt
 from textual.widgets.option_list import Option
 
 from . import files, source
+from .files import cbr
 from .kobo import output
 from .kobo.convert import Opts
 from .kobo.profiles import DEFAULT, PROFILES
 from .model import FIELDS, Meta
 
-EXTS = ('.cbz', '.epub')
+EXTS = ('.cbz', '.cbr', '.epub')
 OUTPUTS = ('.kobo.cbz', '.kepub.epub')
 IMG_EXTS = ('.jpg', '.jpeg', '.png', '.webp', '.gif')
 LABELS = {'title': 'Title', 'authors': 'Authors', 'series': 'Series', 'series_index': 'Volume',
@@ -67,9 +68,21 @@ class Job:
     skip: bool = False
 
 
+TAGS = re.compile(r'\s*(\[[^\]]*\]|\([^)]*\))\s*$')
+
+
+def clean_name(stem):
+    """Drop trailing [group] / (REDUCIDO) tags: 'Foo 2 [X] (Y)' -> 'Foo 2'."""
+    while TAGS.search(stem) and TAGS.sub('', stem).strip():
+        stem = TAGS.sub('', stem)
+    return stem
+
+
 def make_job(path):
+    if path.lower().endswith('.cbr'):
+        path = cbr.to_cbz(path)  # ponytail: blocks UI for a few seconds
     cur = files.read(path)
-    series, vol = source.split_title(os.path.splitext(os.path.basename(path))[0])
+    series, vol = source.split_title(clean_name(os.path.splitext(os.path.basename(path))[0]))
     if cur.series:
         series = cur.series
     if vol is None and cur.series_index:
@@ -96,28 +109,29 @@ class Step(Screen):
 class PickScreen(Screen):
     BINDINGS = [Binding('ctrl+n', 'next', 'Next'), Binding('a', 'all', 'All'), Binding('n', 'none', 'None')]
 
-    def __init__(self, path):
+    def __init__(self, paths):
         super().__init__()
-        self.start = path
+        self.paths = paths
 
     def compose(self):
         yield Header()
         yield Label('Folder or file (Enter to rescan):')
-        yield Input(self.start, id='path')
+        yield Input(self.paths[0], id='path')
         yield SelectionList(id='files')
         yield Button('Next', id='next')
         yield Footer()
 
     def on_mount(self):
-        self.rescan(self.start)
+        self.rescan(self.paths)
 
-    def rescan(self, path):
+    def rescan(self, paths):
         sl = self.query_one('#files', SelectionList)
         sl.clear_options()
-        sl.add_options([(Content(os.path.relpath(p)), p, True) for p in scan(path)])
+        found = dict.fromkeys(p for x in paths for p in scan(x))
+        sl.add_options([(Content(os.path.relpath(p)), p, True) for p in found])
 
     def on_input_submitted(self, e):
-        self.rescan(e.value)
+        self.rescan([e.value])
 
     def action_all(self):
         self.query_one('#files', SelectionList).select_all()
@@ -344,9 +358,9 @@ class MangaApp(App):
     TITLE = 'mangatui'
     BINDINGS = [Binding('ctrl+q', 'quit', 'Quit')]
 
-    def __init__(self, path='.'):
+    def __init__(self, paths=('.',)):
         super().__init__()
-        self.path = path
+        self.paths = list(paths)
         self.index = None  # [(cid, title)] once loaded
         self.colls, self.picked = {}, {}  # cid -> page; norm(series) -> cid
         self.jobs, self.i = [], 0
@@ -354,7 +368,7 @@ class MangaApp(App):
 
     def on_mount(self):
         self.load_index()
-        self.push_screen(PickScreen(self.path))
+        self.push_screen(PickScreen(self.paths))
 
     @work(thread=True)
     def load_index(self):
@@ -402,7 +416,7 @@ class MangaApp(App):
 
 
 def main():
-    MangaApp(sys.argv[1] if len(sys.argv) > 1 else '.').run()
+    MangaApp(sys.argv[1:] or ['.']).run()
 
 
 if __name__ == '__main__':

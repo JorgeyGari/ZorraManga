@@ -49,7 +49,7 @@ def test_full_flow_two_files(tmp_path, monkeypatch):
     a, b = setup(tmp_path, monkeypatch, ['Bleach nº2.cbz', 'Bleach nº3.cbz'])
 
     async def go():
-        app = A.MangaApp(str(tmp_path))
+        app = A.MangaApp([str(tmp_path)])
         async with app.run_test() as pilot:
             await pilot.pause()
             await pilot.press('ctrl+n')  # pick -> options (2 files preselected)
@@ -82,7 +82,7 @@ def test_skip_all_exits(tmp_path, monkeypatch):
     setup(tmp_path, monkeypatch, ['Bleach nº2.cbz'])
 
     async def go():
-        app = A.MangaApp(str(tmp_path))
+        app = A.MangaApp([str(tmp_path)])
         async with app.run_test() as pilot:
             await pilot.pause()
             await pilot.press('ctrl+n')
@@ -100,7 +100,7 @@ def test_kobo_option_writes_new_file(tmp_path, monkeypatch):
     (src,) = setup(tmp_path, monkeypatch, ['Bleach nº2.cbz'])
 
     async def go():
-        app = A.MangaApp(str(tmp_path))
+        app = A.MangaApp([str(tmp_path)])
         async with app.run_test() as pilot:
             await pilot.pause()
             await pilot.press('ctrl+n')
@@ -120,3 +120,9 @@ def test_kobo_option_writes_new_file(tmp_path, monkeypatch):
     asyncio.run(go())
     dst = src[:-4] + '.kobo.cbz'
     assert cbz.read(dst).series_index == 2.0 and cbz.read(src).series == ''
+
+
+def test_clean_name():
+    assert A.clean_name('ESPERO QUE SEAS FELIZ ZORRA 005 (REDUCIDO)') == 'ESPERO QUE SEAS FELIZ ZORRA 005'
+    assert A.clean_name('Pokémon 04 - Amarillo 2 [Eurocomicss Junior]') == 'Pokémon 04 - Amarillo 2'
+    assert A.clean_name('(Solo)') == '(Solo)'
