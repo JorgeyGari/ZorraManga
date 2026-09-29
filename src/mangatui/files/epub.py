@@ -153,3 +153,27 @@ def write(path, m, fields, cover=None, cover_ext='.jpg'):
         except BaseException:
             os.unlink(tmp)
             raise
+
+
+def images(path):
+    """Yield (name, bytes) page images in spine order. Falls back to manifest order."""
+    with zipfile.ZipFile(path) as z:
+        opf_name = _opf_path(z)
+        base = posixpath.dirname(opf_name)
+        opf = etree.fromstring(z.read(opf_name))
+        href = {i.get('id'): i.get('href') for i in opf.xpath('//o:manifest/o:item', namespaces=NS)}
+        seen = []
+        for ref in opf.xpath('//o:spine/o:itemref/@idref', namespaces=NS):
+            page = posixpath.normpath(posixpath.join(base, href[ref]))
+            try:
+                doc = etree.HTML(z.read(page))
+            except KeyError:
+                continue
+            src = doc.xpath('//img/@src | //*[local-name()="image"]/@*[local-name()="href"]')
+            if src:
+                seen.append(posixpath.normpath(posixpath.join(posixpath.dirname(page), src[0])))
+        if not seen:
+            seen = [posixpath.normpath(posixpath.join(base, i.get('href'))) for i in
+                    opf.xpath('//o:manifest/o:item[starts-with(@media-type,"image/")]', namespaces=NS)]
+        for name in dict.fromkeys(seen):
+            yield name, z.read(name)

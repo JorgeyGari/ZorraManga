@@ -51,3 +51,19 @@ def test_write_read_and_cover(tmp_path):
         assert b'<dc:rights>keep</dc:rights>' in z.read('OEBPS/content.opf')
         assert Image.open(io.BytesIO(z.read('OEBPS/img/c.png'))).format == 'PNG'  # converted to manifest type
         assert len(z.namelist()) == 4
+
+
+def test_images_spine_order(tmp_path):
+    p = tmp_path / 'b.epub'
+    opf = ('<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata/><manifest>'
+           '<item id="p1" href="p1.xhtml" media-type="application/xhtml+xml"/>'
+           '<item id="p2" href="p2.xhtml" media-type="application/xhtml+xml"/></manifest>'
+           '<spine><itemref idref="p2"/><itemref idref="p1"/></spine></package>')
+    with zipfile.ZipFile(p, 'w') as z:
+        z.writestr('META-INF/container.xml', CONTAINER)
+        z.writestr('OEBPS/content.opf', opf)
+        z.writestr('OEBPS/p1.xhtml', '<html><body><img src="a.png"/></body></html>')
+        z.writestr('OEBPS/p2.xhtml', '<html><body><img src="b.png"/></body></html>')
+        z.writestr('OEBPS/a.png', b'A')
+        z.writestr('OEBPS/b.png', b'B')
+    assert [n for n, _ in epub.images(p)] == ['OEBPS/b.png', 'OEBPS/a.png']
