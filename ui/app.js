@@ -474,7 +474,7 @@ function openSheet() {
   f.lang.replaceChildren(...(LANGS.includes(s.lang) ? LANGS : [s.lang, ...LANGS]).map((l) => h('option', { value: l, text: langName(l) })));
   f.lang.value = s.lang;
   for (const k of ['grayscale', 'splitSpreads', 'cropMargins', 'rtl', 'preferListadoManga']) f[k].checked = !!s[k];
-  f.eurocomicsUrl.value = s.eurocomicsUrl || ''; f.suwayomiUrl.value = s.suwayomiUrl || '';
+  f.eurocomicsUrl.value = s.eurocomicsUrl || ''; f.suwayomiUrl.value = s.suwayomiUrl || ''; f.batoUrl.value = s.batoUrl || '';
   $('#settingsBtn').setAttribute('aria-expanded', 'true');
   $('#backdrop').hidden = false;
   $('#sheet').inert = false;
@@ -509,7 +509,7 @@ $('#settingsForm').addEventListener('submit', async (e) => {
   const next = {
     outputDir: f.outputDir.value.trim(), device: f.device.value, lang: f.lang.value,
     grayscale: f.grayscale.checked, splitSpreads: f.splitSpreads.checked, cropMargins: f.cropMargins.checked, rtl: f.rtl.checked, preferListadoManga: f.preferListadoManga.checked,
-    eurocomicsUrl: f.eurocomicsUrl.value.trim(), suwayomiUrl: f.suwayomiUrl.value.trim(),
+    eurocomicsUrl: f.eurocomicsUrl.value.trim(), suwayomiUrl: f.suwayomiUrl.value.trim(), batoUrl: f.batoUrl.value.trim(),
   };
   try {
     await invoke('set_settings', { settings: next });
