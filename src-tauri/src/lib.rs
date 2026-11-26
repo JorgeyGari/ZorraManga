@@ -233,16 +233,16 @@ fn get_settings(state: State<'_, AppState>) -> Settings {
 
 #[tauri::command]
 async fn set_settings(state: State<'_, AppState>, mut settings: Settings) -> Res<()> {
-    {
-        // Telegram credentials are only changed through `tg_set_credentials`; a settings form must not wipe them.
-        let old = state.settings();
-        settings.telegram_api_id = old.telegram_api_id;
-        settings.telegram_api_hash = old.telegram_api_hash;
+    let old = state.settings();
+    // Telegram credentials are only changed through `tg_set_credentials`; a settings form must not wipe them.
+    settings.telegram_api_id = old.telegram_api_id;
+    settings.telegram_api_hash = old.telegram_api_hash;
+    // An older form that only knows the single `telegramChannel` keeps the stored list.
+    if settings.telegram_channels.iter().all(|c| c.trim().is_empty()) {
+        settings.telegram_channels = old.telegram_channels;
     }
-    if settings.telegram_channel.trim().is_empty() {
-        settings.telegram_channel = model::default_channel();
-    }
-    state.tg.set_channel_name(settings.telegram_channel.clone()).await;
+    settings.normalize();
+    state.tg.set_channels(settings.telegram_channels.clone()).await;
     settings::save(&state.settings_path, &settings)?;
     *state.settings.write().expect("settings lock") = settings;
     Ok(())
@@ -259,7 +259,12 @@ pub fn run() {
             let client = http::client();
             let config_dir = app.path().app_config_dir()?;
             let creds = s.telegram_api_id.zip(s.telegram_api_hash.clone());
-            let tg = Arc::new(telegram::Telegram::new(config_dir, creds, s.telegram_channel.clone()));
+            let tg = Arc::new(telegram::Telegram::new(config_dir, creds, s.telegram_channels.clone()));
+            if s.telegram_api_id.is_some() {
+                // Connect and resolve the chats now so the first search is not a cold start.
+                let warm = tg.clone();
+                tauri::async_runtime::spawn(async move { warm.warm_up().await });
+            }
             app.manage(AppState {
                 metadata: metadata::Providers::new(client.clone(), app.path().app_cache_dir()?),
                 home: Default::default(),
@@ -307,7 +312,7 @@ mod live {
         let c = http::client();
         let p = anilist::search(&c, "berserk", 1).await.unwrap();
         assert!(p.items.iter().any(|m| m.title.to_lowercase().contains("berserk")));
-        let md = sources::all(&c, &settings::defaults(std::path::Path::new("/tmp")), &sources::eurocomics::Eurocomics::new(Arc::new(telegram::Telegram::new(std::env::temp_dir(), None, String::new()))));
+        let md = sources::all(&c, &settings::defaults(std::path::Path::new("/tmp")), &sources::eurocomics::Eurocomics::new(Arc::new(telegram::Telegram::new(std::env::temp_dir(), None, vec![]))));
         let md = md.iter().find(|s| s.id() == "mangadex").unwrap();
         let hits = md.search(&["Berserk".to_string()], "en").await.unwrap();
         assert!(!hits.is_empty());

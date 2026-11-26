@@ -15,13 +15,16 @@ pub fn defaults(download_dir: &Path) -> Settings {
         prefer_listado_manga: true,
         telegram_api_id: None,
         telegram_api_hash: None,
-        telegram_channel: crate::model::default_channel(),
+        telegram_channels: crate::model::default_channels(),
+        telegram_channel: None,
     }
 }
 
-/// Missing or unreadable file falls back to defaults (first run).
+/// Missing or unreadable file falls back to defaults (first run). Old files are migrated on read.
 pub fn load(path: &Path, fallback: Settings) -> Settings {
-    std::fs::read_to_string(path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(fallback)
+    let mut s: Settings = std::fs::read_to_string(path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(fallback);
+    s.normalize();
+    s
 }
 
 pub fn save(path: &Path, s: &Settings) -> Res<()> {
@@ -51,6 +54,29 @@ mod tests {
         old.as_object_mut().unwrap().remove("batoUrl");
         old.as_object_mut().unwrap().remove("preferListadoManga");
         assert!(serde_json::from_value::<Settings>(old).unwrap().prefer_listado_manga);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn migrates_legacy_single_channel() {
+        let dir = std::env::temp_dir().join(format!("manga-tui-test-mig-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("settings.json");
+        let base = serde_json::to_value(defaults(Path::new("/tmp"))).unwrap();
+        let with = |extra: serde_json::Value| {
+            let mut v = base.clone();
+            v.as_object_mut().unwrap().remove("telegramChannels");
+            v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            std::fs::write(&p, v.to_string()).unwrap();
+            load(&p, defaults(Path::new("/tmp"))).telegram_channels
+        };
+        // old default -> full default list; custom name stays alone; list wins over legacy; whitespace/dupes cleaned
+        assert_eq!(with(serde_json::json!({"telegramChannel": "Eurocomicsss"})), ["Eurocomicsss", "Junior"]);
+        assert_eq!(with(serde_json::json!({"telegramChannel": "My Chat"})), ["My Chat"]);
+        assert_eq!(with(serde_json::json!({"telegramChannel": "Old", "telegramChannels": ["A", " a ", "B  C", ""]})), ["A", "B C"]);
+        assert_eq!(with(serde_json::json!({})), ["Eurocomicsss", "Junior"]);
+        let raw = serde_json::to_string(&load(&p, defaults(Path::new("/tmp")))).unwrap();
+        assert!(raw.contains("telegramChannels") && !raw.contains("\"telegramChannel\""));
         std::fs::remove_dir_all(dir).ok();
     }
 }
