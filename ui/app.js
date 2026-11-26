@@ -40,7 +40,7 @@ function fetchChip(kind, label) {
   const msgs = FETCH_MSGS[kind];
   const text = h('span', { class: 'fetch-text', 'aria-hidden': 'true', text: msgs[0] });
   const el = h('span', { class: 'fetch-chip', role: 'status', 'aria-live': 'polite' },
-    h('span', { class: 'fetch-sprite', 'aria-hidden': 'true' }), text,
+    h('span', { class: 'fetch-track', 'aria-hidden': 'true' }, h('span', { class: 'fetch-sprite' })), text,
     h('span', { class: 'sr-only', text: label }));
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return el;
   let i = 0;
