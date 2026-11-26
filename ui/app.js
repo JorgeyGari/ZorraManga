@@ -682,7 +682,7 @@ function closeSheet() {
 }
 $('#closeSheet').addEventListener('click', closeSheet);
 $('#backdrop').addEventListener('click', closeSheet);
-$('#artCredit').addEventListener('click', (e) => { e.preventDefault(); openExternal('https://opengameart.org/content/15-pixel-art-magic-girl-idle-walk'); });
+$('#artCredit').addEventListener('click', (e) => { e.preventDefault(); openExternal('https://opengameart.org/content/little-witch-0'); });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if ($('#sheet').classList.contains('open')) closeSheet();
