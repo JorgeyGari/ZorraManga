@@ -22,3 +22,5 @@ async-trait = "0.1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 scraper = "0.23"
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
