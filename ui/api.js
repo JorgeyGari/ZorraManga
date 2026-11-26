@@ -1,0 +1,8 @@
+// Tauri bridge. Without window.__TAURI__ (plain browser) the mock backend is used.
+const T = window.__TAURI__;
+const mock = T ? null : await import('./mock.js');
+
+export const mocked = !T;
+export const invoke = (cmd, args) => (T ? T.core.invoke(cmd, args) : mock.invoke(cmd, args));
+// cb receives the event payload; resolves to an unlisten function.
+export const listen = (name, cb) => (T ? T.event.listen(name, (e) => cb(e.payload)) : mock.listen(name, cb));
