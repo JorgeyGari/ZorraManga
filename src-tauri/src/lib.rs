@@ -15,6 +15,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use tauri::{Emitter, Manager, State};
+use tauri_plugin_dialog::DialogExt;
 
 struct AppState {
     http: reqwest::Client,
@@ -114,6 +115,13 @@ fn cancel_download(state: State<'_, AppState>, job_id: String) {
     }
 }
 
+/// Native folder picker for the output directory; `None` when cancelled.
+#[tauri::command]
+async fn pick_folder(app: tauri::AppHandle) -> Option<String> {
+    let dir = app.dialog().file().blocking_pick_folder()?;
+    dir.into_path().ok().map(|p| p.to_string_lossy().into_owned())
+}
+
 #[tauri::command]
 fn list_devices() -> Vec<kobo::DeviceInfo> {
     kobo::device_infos()
@@ -133,6 +141,8 @@ fn set_settings(state: State<'_, AppState>, settings: Settings) -> Res<()> {
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dl = app.path().download_dir().unwrap_or_else(|_| PathBuf::from("."));
             let path = app.path().app_config_dir()?.join("settings.json");
@@ -156,6 +166,7 @@ pub fn run() {
             start_download,
             cancel_download,
             list_devices,
+            pick_folder,
             get_settings,
             set_settings
         ])
