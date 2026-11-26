@@ -20,7 +20,12 @@ const lbl = (One, c) => (c?.number == null || c.number === '' ? One : `${One} ${
 const put = (el, ...kids) => el.replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
 const nice = (s) => (s ? s[0].toUpperCase() + s.slice(1).toLowerCase().replaceAll('_', ' ') : '');
 const plain = (html) => new DOMParser().parseFromString(String(html || '').replace(/<br\s*\/?>/gi, ' '), 'text/html').body.textContent.trim();
-const langName = (c) => { try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(c); } catch { return c; } };
+// "es-419" becomes "Spanish (Latin America)", "pt-BR" "Portuguese (Brazil)"; the raw code stays as the fallback
+const DN = (() => { try { return new Intl.DisplayNames(['en'], { type: 'language', languageDisplay: 'standard' }); } catch { return null; } })();
+const langName = (c) => {
+  if (String(c).toLowerCase() === 'all') return 'All languages';
+  try { return DN?.of(c) || c; } catch { return c; }
+};
 const SRC = { mangadex: 'MangaDex', bato: 'Bato', eurocomics: 'Eurocomics', suwayomi: 'Suwayomi' };
 const narrow = matchMedia('(max-width: 899px)');
 
@@ -409,17 +414,18 @@ function renderSources() {
   const tabs = sourceTabs(s);
   tabs.forEach((t) => { per[t.src] = (per[t.src] || 0) + 1; });
   put(box, !s.length && h('p', { class: 'hint', text: 'No other source has this manga.' }),
-    h('div', { class: 'srcs' }, tabs.map((t) => (t.multi ? multiTab(t) : singleTab(t, per[t.src] > 1))), cta));
+    h('div', { class: 'srcs' }, tabs.map((t) => (t.multi ? multiTab(t, per[t.src] > 1) : singleTab(t, per[t.src] > 1))), cta));
 }
 
-// One tab per source; a source that answered in several languages gets a single tab with a language chooser.
+// One tab per source and source title; matches that differ only in language share a tab with a language chooser
+// (Suwayomi returns one match per extension and language, e.g. "MangaDex via Suwayomi").
 function sourceTabs(s) {
-  const bySrc = new Map();
-  s.forEach((x, i) => { if (!bySrc.has(x.source)) bySrc.set(x.source, []); bySrc.get(x.source).push(i); });
+  const groups = new Map();
+  s.forEach((x, i) => { const k = `${x.source}\u0000${x.title}`; if (!groups.has(k)) groups.set(k, { src: x.source, idxs: [] }); groups.get(k).idxs.push(i); });
   const tabs = [];
-  for (const [src, idxs] of bySrc) {
-    if (new Set(idxs.map((i) => s[i].lang || '')).size > 1) tabs.push({ src, idxs, multi: true });
-    else idxs.forEach((i) => tabs.push({ src, idxs: [i], multi: false }));
+  for (const g of groups.values()) {
+    if (new Set(g.idxs.map((i) => s[i].lang || '')).size > 1) tabs.push({ ...g, multi: true });
+    else g.idxs.forEach((i) => tabs.push({ src: g.src, idxs: [i], multi: false }));
   }
   return tabs;
 }
@@ -442,14 +448,14 @@ function singleTab(t, withTitle) {
     h('b', { text: SRC[x.source] || x.source }), h('small', { text: srcInfo(x, withTitle) }));
 }
 
-function multiTab(t) {
+function multiTab(t, withTitle) {
   const s = S.sources, name = SRC[t.src] || t.src, on = t.idxs.includes(S.src);
   const shown = on ? S.src : defaultLangIndex(t.src, t.idxs);
   const pick = (i) => { localStorage.setItem(`srcLang:${t.src}`, s[i].lang || ''); setSource(i); };
   return h('div', { class: 'src multi' + (on ? ' on' : '') },
-    h('button', { type: 'button', class: 'tabmain', 'aria-pressed': String(on), onclick: () => pick(shown) },
-      h('b', { text: name }), h('small', { text: srcInfo(s[shown]) })),
-    h('div', { class: 'langs', role: 'group', 'aria-label': `${name} language` }, t.idxs.map((i) => h('button', {
+    h('button', { type: 'button', class: 'tabmain', 'aria-pressed': String(on), title: s[shown].title, onclick: () => pick(shown) },
+      h('b', { text: name }), h('small', { text: srcInfo(s[shown], withTitle) })),
+    h('div', { class: 'langs', role: 'group', 'aria-label': `${withTitle ? s[shown].title : name} language` }, t.idxs.map((i) => h('button', {
       type: 'button', class: 'lang', 'aria-pressed': String(i === S.src), title: s[i].title, onclick: () => pick(i),
     }, s[i].lang ? langName(s[i].lang) : 'Unknown language'))));
 }
@@ -643,6 +649,7 @@ const tgStatus = async () => {
 function setTg(st) {
   const was = S.tg?.state;
   S.tg = st;
+  renderTgWarn();
   if (!S.manga) return;
   if (was && was !== 'ready' && st.state === 'ready') loadSources(true);
   if (was === 'ready' && st.state !== 'ready' && Array.isArray(S.sources)) { // logged out: drop Eurocomics, the CTA takes its place
@@ -666,6 +673,16 @@ async function tgRun(fn) {
 }
 const focusTg = () => $('#tgBox input:not([disabled]), #tgBox button:not([disabled])')?.focus();
 
+// one chat name per line: trimmed, empty lines dropped, case-insensitive duplicates dropped
+const parseChannels = (text) => {
+  const seen = new Set();
+  return text.split('\n').map((x) => x.trim()).filter((x) => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()));
+};
+// a chat that was not found is a soft warning under the field, the connection stays ready
+function renderTgWarn() {
+  const box = $('#tgWarn');
+  if (box) put(box, S.tg?.state === 'ready' && S.tg.error && h('p', { class: 'tg-warn', text: S.tg.error }));
+}
 function renderTg() {
   const box = $('#tgBox');
   if (!box) return;
@@ -703,11 +720,12 @@ function renderTg() {
         fld('tgPass', 'Two-step password', { type: 'password' }),
         btn('Confirm', () => invoke('tg_submit_password', { password: $('#tgPass').value }))];
       break;
-    case 'ready':
-      body = [h('p', { class: 'tg-ok', text: st.channel ? `Connected to ${st.channel}` : 'Connected to Telegram' }),
-        !st.channel && h('p', { class: 'inline-err', text: st.error || 'The channel was not found in your chats. Join it in Telegram or check the channel name.' }),
+    case 'ready': {
+      const names = st.channels?.length ? st.channels.join(', ') : st.channel;
+      body = [h('p', { class: 'tg-ok', text: names ? `Connected to ${names}` : 'Connected to Telegram' }),
         btn('Disconnect', () => invoke('tg_logout'), 'ghost')];
       break;
+    }
     default:
       body = [h('p', { class: 'inline-err', role: 'alert', text: st.error || 'Could not reach Telegram.' }), btn('Try again', () => null)];
   }
@@ -732,7 +750,7 @@ function openSheet(section) {
   f.lang.value = s.lang;
   f.rtl.value = s.rtl == null ? 'auto' : s.rtl ? 'rtl' : 'ltr';
   for (const k of ['grayscale', 'splitSpreads', 'cropMargins', 'preferListadoManga']) f[k].checked = !!s[k];
-  f.telegramChannel.value = s.telegramChannel || '';
+  f.telegramChannels.value = (s.telegramChannels || []).join('\n');
   f.suwayomiUrl.value = s.suwayomiUrl || ''; f.batoUrl.value = s.batoUrl || '';
   $('#settingsBtn').setAttribute('aria-expanded', 'true');
   $('#backdrop').hidden = false;
@@ -774,10 +792,10 @@ $('#settingsForm').addEventListener('submit', async (e) => {
     outputDir: f.outputDir.value.trim(), device: f.device.value, lang: f.lang.value,
     rtl: f.rtl.value === 'auto' ? null : f.rtl.value === 'rtl',
     grayscale: f.grayscale.checked, splitSpreads: f.splitSpreads.checked, cropMargins: f.cropMargins.checked, preferListadoManga: f.preferListadoManga.checked,
-    telegramChannel: f.telegramChannel.value.trim(), suwayomiUrl: f.suwayomiUrl.value.trim(), batoUrl: f.batoUrl.value.trim(),
+    telegramChannels: parseChannels(f.telegramChannels.value), suwayomiUrl: f.suwayomiUrl.value.trim(), batoUrl: f.batoUrl.value.trim(),
   };
   // Telegram keys change only through tg_set_credentials; the backend keeps the stored ones.
-  delete next.telegramApiId; delete next.telegramApiHash; delete next.eurocomicsUrl;
+  delete next.telegramApiId; delete next.telegramApiHash; delete next.eurocomicsUrl; delete next.telegramChannel;
   try {
     await invoke('set_settings', { settings: next });
     S.settings = { ...S.settings, ...next };
@@ -807,7 +825,7 @@ renderEmpty(); loadFeed(); renderPanel(); setView('search'); syncPanel();
 $('#queue').append(h('div', { class: 'empty', id: 'queue-empty' }, h('h2', { text: 'Nothing downloading yet' }),
   h('p', { text: 'Pick a manga, choose its chapters, then press Download.' })));
 listen('download-progress', onProgress);
-S.settings = { outputDir: '', device: '', grayscale: true, splitSpreads: true, cropMargins: true, rtl: null, preferListadoManga: true, lang: 'en', telegramChannel: 'Eurocomicsss', suwayomiUrl: '', batoUrl: '' };
+S.settings = { outputDir: '', device: '', grayscale: true, splitSpreads: true, cropMargins: true, rtl: null, preferListadoManga: true, lang: 'en', telegramChannels: ['Eurocomicsss', 'Junior'], suwayomiUrl: '', batoUrl: '' };
 try {
   [S.settings, S.devices] = await Promise.all([invoke('get_settings'), invoke('list_devices')]);
 } catch (e) {
