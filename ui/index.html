@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Manga tui</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<!-- Shared icon gradients (iiSU-style). userSpaceOnUse so straight strokes still get a gradient. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="g-aqua" gradientUnits="userSpaceOnUse" x1="4" y1="3" x2="20" y2="21"><stop offset="0" stop-color="#8FFFB1"/><stop offset="1" stop-color="#007C92"/></linearGradient>
+    <linearGradient id="g-violet" gradientUnits="userSpaceOnUse" x1="4" y1="3" x2="20" y2="21"><stop offset="0" stop-color="#C8B1FF"/><stop offset="1" stop-color="#4100D9"/></linearGradient>
+    <linearGradient id="g-blue" gradientUnits="userSpaceOnUse" x1="4" y1="3" x2="20" y2="21"><stop offset="0" stop-color="#00DDFF"/><stop offset=".55" stop-color="#2B1FD0"/><stop offset="1" stop-color="#B71AEB"/></linearGradient>
+    <linearGradient id="g-gold" gradientUnits="userSpaceOnUse" x1="4" y1="3" x2="20" y2="21"><stop offset="0" stop-color="#FFE57C"/><stop offset="1" stop-color="#E59E18"/></linearGradient>
+  </defs>
+</svg>
+
+<div class="shell">
+  <main class="main" id="main">
+    <header class="head">
+      <h1>Manga tui</h1>
+      <span id="demo" class="chip" hidden title="No backend found, showing sample data">Demo data</span>
+    </header>
+
+    <section id="v-search" class="view">
+      <form id="searchForm" class="search" role="search">
+        <label for="q" class="sr">Search manga</label>
+        <input id="q" type="search" placeholder="Search manga by title" autocomplete="off" enterkeyhint="search">
+        <button class="pill primary" type="submit">Search</button>
+      </form>
+      <div id="results" aria-live="polite"></div>
+    </section>
+
+    <section id="v-queue" class="view" hidden>
+      <h2>Downloads</h2>
+      <div id="queue"></div>
+    </section>
+  </main>
+
+  <aside id="panel" class="panel" aria-label="Manga details"></aside>
+</div>
+
+<nav class="dock" aria-label="Main">
+  <button type="button" class="dbtn d-aqua" data-go="search" aria-label="Search" title="Search">
+    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path class="ln" d="M15.5 15.5 21 21"/></svg>
+  </button>
+  <button type="button" class="dbtn d-violet" data-go="sources" aria-label="Sources" title="Sources">
+    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5z"/><path class="ln" d="M3 12.5l9 5 9-5M3 16.5l9 5 9-5"/></svg>
+  </button>
+  <button type="button" class="dbtn d-blue" data-go="queue" aria-label="Downloads" title="Downloads">
+    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="14.5" width="17" height="6" rx="3"/><path class="ln" d="M12 3v10M7.5 9 12 13.5 16.5 9"/></svg>
+    <span id="badge" class="badge" hidden>0</span>
+  </button>
+  <button type="button" class="dbtn d-gold" data-go="settings" id="settingsBtn" aria-label="Settings" title="Settings" aria-haspopup="dialog">
+    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="ln" d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.8"/><circle cx="15" cy="17" r="2.8"/></svg>
+  </button>
+  <i class="sep" aria-hidden="true"></i>
+  <button id="theme" class="switch" type="button" role="switch" aria-checked="false" aria-label="Dark mode">
+    <span class="track" aria-hidden="true">
+      <span class="knob">
+        <svg class="sun" viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="5" fill="currentColor"/><g stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></g></svg>
+        <svg class="moon" viewBox="0 0 24 24" width="16" height="16"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="currentColor"/></svg>
+      </span>
+    </span>
+  </button>
+</nav>
+
+<div id="backdrop" class="backdrop" hidden></div>
+<div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" inert>
+  <form id="settingsForm" class="settings">
+    <h2 id="sheetTitle">Settings</h2>
+    <label class="field wide">Output folder
+      <input name="outputDir" type="text" autocomplete="off" spellcheck="false" placeholder="/home/you/Manga">
+    </label>
+    <label class="field">Kobo device
+      <select name="device"></select>
+    </label>
+    <label class="field">Language
+      <select name="lang"></select>
+    </label>
+    <div class="checks">
+      <label class="check"><input type="checkbox" name="grayscale"><span class="mini"></span>Grayscale</label>
+      <label class="check"><input type="checkbox" name="splitSpreads"><span class="mini"></span>Split spreads</label>
+      <label class="check"><input type="checkbox" name="cropMargins"><span class="mini"></span>Crop margins</label>
+      <label class="check"><input type="checkbox" name="rtl"><span class="mini"></span>Right to left</label>
+    </div>
+    <label class="field wide">Eurocomics URL
+      <input name="eurocomicsUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://">
+    </label>
+    <label class="field wide">Suwayomi URL
+      <input name="suwayomiUrl" type="url" autocomplete="off" spellcheck="false" placeholder="http://localhost:4567">
+    </label>
+    <div class="actions">
+      <button type="submit" class="pill primary">Save settings</button>
+      <button type="button" id="closeSheet" class="pill ghost">Close</button>
+    </div>
+  </form>
+</div>
+
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
