@@ -43,7 +43,7 @@ Edited in the app (gear icon), stored as `settings.json` in the app config dir.
 | `lang` | Chapter / metadata language (`en`, `es`, ...) |
 | `preferListadoManga` | Spanish downloads use ListadoManga data first (default true) |
 | `suwayomiUrl`, `batoUrl` | Optional source endpoints; empty = source disabled (MangaDex always on, Bato needs a live mirror) |
-| `telegramApiId`, `telegramApiHash` | Your Telegram API credentials (see Eurocomics). Written by the *Connect Telegram* form, kept when other settings are saved |
+| `telegramApiId`, `telegramApiHash` | Your Telegram API credentials (see Eurocomics). Written by the *Telegram* section, kept when other settings are saved |
 | `telegramChannel` | Title of the Eurocomics channel (default `Eurocomicsss`, case-insensitive; falls back to any chat containing `eurocomics`, skipping `+` and crowdfunding groups) |
 
 ## Sources
@@ -58,7 +58,7 @@ Edited in the app (gear icon), stored as `settings.json` in the app config dir.
 Eurocomics is a members-only Telegram channel with one `.cbz`/`.cbr` per volume. The app logs in as **you** (a user session, like Telegram Desktop), searches the channel and downloads the volume files.
 
 1. Get an `api_id` and `api_hash`: sign in at <https://my.telegram.org> > *API development tools* > create an application (any name). Keep them private.
-2. In the app: Settings > *Connect Telegram*: enter api_id/api_hash, your phone number (`+34...`), the code Telegram sends you, and your two-step password if you have one. The session is stored in the app config dir (`telegram.session`) and survives restarts. Your account must already be a member of the channel.
+2. In the app: Settings > *Telegram*: enter api_id/api_hash, your phone number (`+34...`), the code Telegram sends you, and your two-step password if you have one. The session is stored in the app config dir (`telegram.session`) and survives restarts. Your account must already be a member of the channel.
 3. Search a manga, pick the **Eurocomics** source, choose volumes and download. Each volume becomes `<Series>/<Series> - Vol 03.cbz`.
 
 How it works: `messages.search` on the channel for 1-3 short queries from the Spanish/romaji titles; file names such as `Shigurui - Tomo 13 (Eurocomiccs).cbz` or `Salaryman Z 05 Panini Manga [Taiga & Eurocomicss].cbr` are parsed into series/volume/publisher and matched to your manga by title tokens; the caption post (`#Hayate mayordomo de combate 1 #Primicia`) is used when the file name is poor. Downloads use 512 KB parts, resume and retry 3 times, and wait on Telegram flood limits.
