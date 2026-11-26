@@ -13,6 +13,7 @@ pub fn defaults(download_dir: &Path) -> Settings {
         eurocomics_url: None,
         suwayomi_url: None,
         bato_url: None,
+        prefer_listado_manga: true,
     }
 }
 
@@ -44,8 +45,10 @@ mod tests {
         assert!(raw.contains("\"outputDir\"") && raw.contains("\"eurocomicsUrl\""));
         assert_eq!(load(&p, defaults(Path::new("/nope"))), s);
         // settings sent by a frontend that does not know `batoUrl` still parse
-        let old = raw.replace("\"batoUrl\": null,", "").replace(",\n  \"batoUrl\": null", "");
-        assert!(serde_json::from_str::<Settings>(&old).is_ok());
+        let mut old: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        old.as_object_mut().unwrap().remove("batoUrl");
+        old.as_object_mut().unwrap().remove("preferListadoManga");
+        assert!(serde_json::from_value::<Settings>(old).unwrap().prefer_listado_manga);
         std::fs::remove_dir_all(dir).ok();
     }
 }

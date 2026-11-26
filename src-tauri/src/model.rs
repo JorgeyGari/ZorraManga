@@ -64,6 +64,13 @@ pub struct Settings {
     /// Bato mirror base URL; the bato.to domains were shut down, so this must point at a live mirror.
     #[serde(default)]
     pub bato_url: Option<String>,
+    /// Spanish downloads take ListadoManga data before AniList/MyAnimeList.
+    #[serde(default = "yes")]
+    pub prefer_listado_manga: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize)]

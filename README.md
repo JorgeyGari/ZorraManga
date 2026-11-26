@@ -40,3 +40,9 @@ cargo test -- --ignored   # live AniList + MangaDex smoke test
 
 - Kobo screen sizes come from KCC's device table; verify on new models. Device id not in the table = pages kept untouched.
 - Output is one CBZ per chapter (no volume bundling yet).
+
+## Metadata
+
+`get_metadata` merges providers per field: ListadoManga (Spanish editions; used first when the download language is `es` and `preferListadoManga` is on) > AniList > MyAnimeList (Jikan).
+Each field records its provider in `fieldSources`. The ListadoManga title index is cached 7 days in the app cache dir.
+Downloads write a full `ComicInfo.xml` per chapter and `cover.jpg` in the series folder.
