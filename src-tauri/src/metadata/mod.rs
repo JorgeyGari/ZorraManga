@@ -1,5 +1,6 @@
 //! Rich metadata: several providers merged per field in priority order.
 pub mod fuzzy;
+mod isbn;
 mod jikan;
 mod listado;
 
@@ -205,14 +206,18 @@ pub struct Providers {
     anilist: AniListProvider,
     listado: listado::ListadoManga,
     jikan: jikan::Jikan,
+    http: reqwest::Client,
+    cache_dir: PathBuf,
 }
 
 impl Providers {
     pub fn new(c: reqwest::Client, cache_dir: PathBuf) -> Self {
         Self {
             anilist: AniListProvider(c.clone()),
-            listado: listado::ListadoManga::new(c.clone(), cache_dir.join("listadomanga-index.json")),
-            jikan: jikan::Jikan::new(c),
+            listado: listado::ListadoManga::new(c.clone(), cache_dir.clone().join("listadomanga-index.json")),
+            jikan: jikan::Jikan::new(c.clone()),
+            http: c,
+            cache_dir,
         }
     }
 
@@ -234,7 +239,29 @@ impl Providers {
             tokio::time::timeout(std::time::Duration::from_secs(15), self.jikan.fetch(&ctx)).await.unwrap_or(Ok(None))
         });
         let (li, ji) = (li.ok().flatten(), ji.ok().flatten());
-        Self::combine(lang, prefer_listado, al, li, ji)
+        let mut md = Self::combine(lang, prefer_listado, al, li, ji);
+        self.add_isbns(&mut md).await;
+        md
+    }
+
+    /// Best-effort Google Books ISBNs for the Spanish volumes; silent on failure.
+    async fn add_isbns(&self, m: &mut Metadata) {
+        let (Some(key), Some(publisher)) = (m.ids.listadomanga.clone(), m.publisher.clone()) else { return };
+        let wanted: Vec<String> = m.volume_info.iter().filter(|v| v.isbn.is_none()).map(|v| v.volume.clone()).collect();
+        if wanted.is_empty() || m.field_sources.get("volumeInfo").map(String::as_str) != Some("listadomanga") {
+            return;
+        }
+        let found = isbn::lookup(&self.http, &self.cache_dir, &key, &m.title, &publisher, &wanted).await;
+        let mut any = false;
+        for v in &mut m.volume_info {
+            if let Some(i) = found.get(&v.volume) {
+                v.isbn = Some(i.clone());
+                any = true;
+            }
+        }
+        if any {
+            m.providers.push("googlebooks".into());
+        }
     }
 
     fn combine(lang: &str, prefer_listado: bool, al: Metadata, li: Option<Metadata>, ji: Option<Metadata>) -> Metadata {

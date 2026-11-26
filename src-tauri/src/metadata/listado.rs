@@ -172,10 +172,12 @@ fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
+type Index = std::sync::Arc<Vec<(u32, String)>>;
+
 pub struct ListadoManga {
     c: reqwest::Client,
     cache_path: PathBuf,
-    index: Mutex<Option<std::sync::Arc<Vec<(u32, String)>>>>,
+    index: Mutex<Option<Index>>,
 }
 
 impl ListadoManga {
@@ -189,7 +191,7 @@ impl ListadoManga {
     }
 
     /// Memory, then disk cache (7 days), then ~28 polite requests.
-    async fn index(&self) -> Res<std::sync::Arc<Vec<(u32, String)>>> {
+    async fn index(&self) -> Res<Index> {
         let mut guard = self.index.lock().await;
         if let Some(i) = &*guard {
             return Ok(i.clone());
@@ -233,7 +235,7 @@ impl MetadataProvider for ListadoManga {
         for (score, (id, _)) in ranked.into_iter().take(3) {
             let Ok(html) = self.page(&format!("coleccion.php?id={id}")).await else { continue };
             let Ok(col) = parse_collection(&html) else { continue };
-            if best.as_ref().map_or(true, |b| col.volumes.len() > b.0) {
+            if best.as_ref().is_none_or(|b| col.volumes.len() > b.0) {
                 best = Some((col.volumes.len(), score, *id, col));
             }
         }
