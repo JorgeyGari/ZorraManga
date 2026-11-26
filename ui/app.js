@@ -38,18 +38,52 @@ const FETCH_MSGS = {
   metadata: ['Gathering details…', 'Reading the credits…', 'Checking the editions…'],
   feed: ['Filling the shelves…', 'Picking a few favourites…', 'Opening the catalogue…'],
 };
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const shuffle = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+// Chips that left the DOM release their timers right away (a MutationObserver sees the removal).
+const liveChips = new Set();
+window.__fetchLive = liveChips; // exposed for the leak check in tests
+function stopChip(c) { clearInterval(c._rot); clearTimeout(c._fl); liveChips.delete(c); }
+new MutationObserver(() => { for (const c of liveChips) if (!c.isConnected) stopChip(c); }).observe(document.body, { childList: true, subtree: true });
+
 function fetchChip(kind, label) {
   const msgs = FETCH_MSGS[kind];
-  const text = h('span', { class: 'fetch-text', 'aria-hidden': 'true', text: msgs[0] });
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // messages come from a shuffled bag, so none repeats twice in a row
+  let bag = [], last = null;
+  const nextMsg = () => {
+    if (!bag.length) { bag = shuffle(msgs); if (bag[0] === last && bag.length > 1) bag.push(bag.shift()); }
+    return (last = bag.shift());
+  };
+  const text = h('span', { class: 'fetch-text', 'aria-hidden': 'true', text: reduced ? msgs[0] : nextMsg() });
   const el = h('span', { class: 'fetch-chip', role: 'status', 'aria-live': 'polite' },
-    h('span', { class: 'fetch-track', 'aria-hidden': 'true' }, h('span', { class: 'fetch-sprite' })), text,
+    h('span', { class: 'fetch-track', 'aria-hidden': 'true' }, h('span', { class: 'fetch-sway' }, h('span', { class: 'fetch-sprite' }))), text,
     h('span', { class: 'sr-only', text: label }));
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return el;
-  let i = 0;
-  const id = setInterval(() => {
-    if (!el.isConnected) return clearInterval(id);
-    text.textContent = msgs[i = (i + 1) % msgs.length];
-  }, 1700);
+  if (reduced) return el; // still frame, no timers
+
+  // random look for this chip; every motion is a whole-pixel step
+  const cycle = +rnd(0.5, 0.9).toFixed(2), order = pick(['fwd', 'pp', 'rand']), flip = Math.random() < 0.5, bob = pick(['sine', 'hop', 'still']);
+  const frame = order === 'fwd' ? 0 : Math.floor(Math.random() * 4);
+  el.classList.add(`bob-${bob}`);
+  if (order === 'pp') el.classList.add('ord-pp');
+  if (flip) el.classList.add('flip');
+  el.style.setProperty('--cycle', `${cycle}s`);
+  el.style.setProperty('--start', `${-(frame * cycle) / 4}s`);
+  el.style.setProperty('--bobdur', `${rnd(1.2, 2.2).toFixed(1)}s`);
+  Object.assign(el.dataset, { cycle, order, flip, bob, frame });
+
+  el._rot = setInterval(() => { text.textContent = nextMsg(); }, 1700);
+  const schedule = () => {
+    el._fl = setTimeout(() => {
+      const fl = pick(['fl-fast', 'fl-sway']); // a quick faster cycle or a 3px sway
+      el.classList.add(fl);
+      el._fl = setTimeout(() => { el.classList.remove(fl); schedule(); }, rnd(1000, 2000));
+    }, rnd(3000, 7000));
+  };
+  schedule();
+  liveChips.add(el);
   return el;
 }
 
