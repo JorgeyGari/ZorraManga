@@ -76,7 +76,7 @@ button { cursor: pointer; }
 
 /* cover grid: art first */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 24px 20px; padding: 8px 6px 0; }
-.tile { all: unset; box-sizing: border-box; display: block; cursor: pointer; border-radius: 26px; transition: transform .55s var(--spring); }
+.tile { all: unset; box-sizing: border-box; display: block; width: 100%; min-width: 0; cursor: pointer; border-radius: 26px; transition: transform .55s var(--spring); }
 .tile:focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; }
 .tile:active { transform: scale(.92); transition-duration: .07s; }
 .tile .art { display: block; position: relative; aspect-ratio: 1; border-radius: 26px; overflow: hidden; box-shadow: var(--shadow); transition: box-shadow .3s; }
@@ -91,11 +91,11 @@ button { cursor: pointer; }
 .home-prompt { font-size: 15px; }
 .feed-row { margin-top: 24px; }
 .feed-row h2 { font-size: 17px; margin: 0 0 10px 6px; }
-.feed-scroll { display: flex; gap: 18px; margin: 0; padding: 10px 6px 4px; list-style: none; overflow-x: auto; overscroll-behavior-inline: contain; scroll-snap-type: x mandatory; }
-.feed-scroll li { flex: none; width: 152px; scroll-snap-align: start; }
+.feed-scroll { --tile: clamp(120px, 14vw, 160px); display: flex; align-items: flex-start; gap: 18px; margin: 0; padding: 10px 6px 4px; list-style: none; overflow-x: auto; overscroll-behavior-inline: contain; scroll-snap-type: x mandatory; }
+.feed-scroll li { flex: 0 0 var(--tile); width: var(--tile); min-width: 0; scroll-snap-align: start; }
 .feed-scroll:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 14px; }
-.feed-skel { display: flex; gap: 18px; padding: 12px 6px 0; overflow: hidden; }
-.feed-skel .tile { flex: none; width: 152px; }
+.feed-skel { --tile: clamp(120px, 14vw, 160px); display: flex; align-items: flex-start; gap: 18px; padding: 12px 6px 0; overflow: hidden; }
+.feed-skel .tile { flex: 0 0 var(--tile); width: var(--tile); }
 .ghost-tile:nth-child(3n+2) { border-radius: 34px 18px 34px 18px; }
 .empty { max-width: 46ch; margin: 4px 0 26px; }
 .empty h2 { margin-bottom: 6px; }
