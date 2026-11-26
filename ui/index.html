@@ -104,9 +104,11 @@
       <h3 id="tgTitle">Telegram</h3>
       <p class="hint">Eurocomics volumes come from a Telegram channel, read with your own account.</p>
       <div id="tgBox" aria-live="polite"></div>
-      <label class="field">Channel name
-        <input name="telegramChannel" type="text" autocomplete="off" spellcheck="false" placeholder="Eurocomicsss">
+      <label class="field">Channel names
+        <textarea name="telegramChannels" rows="3" autocomplete="off" spellcheck="false" placeholder="Eurocomicsss&#10;Junior" aria-describedby="chHint tgWarn"></textarea>
       </label>
+      <p id="chHint" class="hint small">One channel or group name per line.</p>
+      <div id="tgWarn" aria-live="polite"></div>
     </section>
     <label class="field wide">Suwayomi URL
       <input name="suwayomiUrl" type="url" autocomplete="off" spellcheck="false" placeholder="http://localhost:4567">

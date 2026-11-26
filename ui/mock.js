@@ -42,7 +42,7 @@ const MANGA = RAW.map(([title, titleNative, year, status, chapters, volumes, des
 
 let settings = {
   outputDir: '/home/you/Manga', device: 'clara-hd', grayscale: true, splitSpreads: true, cropMargins: true, rtl: null,
-  preferListadoManga: true, lang: 'en', telegramApiId: null, telegramApiHash: null, telegramChannel: 'Eurocomicsss',
+  preferListadoManga: true, lang: 'en', telegramApiId: null, telegramApiHash: null, telegramChannels: ['Eurocomicsss', 'Junior'],
   suwayomiUrl: 'http://localhost:4567', batoUrl: '',
 };
 
@@ -107,28 +107,43 @@ const sourceCount = new Map();
 
 // Fake Telegram login: api hash = 32 hex chars, login code 12345, two-step password "secret",
 // phone +34600000000 hits a flood wait. Open the page with ?tg=needs-code (etc.) to start in another state.
-let tg = { state: 'needs-credentials', phone: null, channel: null, error: null };
+let tg = { state: 'needs-credentials', phone: null, error: null };
 {
-  const start = new URLSearchParams(globalThis.location?.search).get('tg');
-  if (start) tg = { state: start, phone: start === 'needs-credentials' || start === 'needs-login' ? null : '+34600123456', channel: start === 'ready' ? 'Eurocomics (Spanish manga)' : null, error: start === 'error' ? 'Could not reach Telegram. Check your internet connection and try again.' : null };
+  const start = new URLSearchParams(globalThis.location?.search).get('tg'); // needs-code, ready, error, or warn (ready with a chat not found)
+  if (start) tg = { state: start === 'warn' ? 'ready' : start, phone: start === 'needs-credentials' || start === 'needs-login' ? null : '+34600123456', error: start === 'error' ? 'Could not reach Telegram. Check your internet connection and try again.' : null };
+}
+// tg_status: ready connects to the configured chats it can find; a missing one is a soft warning, never a state change
+function tgOut() {
+  if (tg.state !== 'ready') return { ...tg, channel: null, channels: [] };
+  const known = new URLSearchParams(globalThis.location?.search).get('tg') === 'warn' ? ['eurocomicsss'] : ['eurocomicsss', 'junior'];
+  const want = settings.telegramChannels || [];
+  const ok = want.filter((c) => known.includes(c.toLowerCase())), miss = want.filter((c) => !known.includes(c.toLowerCase()));
+  return { state: 'ready', phone: tg.phone, channels: ok, channel: ok.join(', ') || null, error: miss.length ? `${miss.map((c) => `"${c}"`).join(', ')} not found in your chats. Join ${miss.length > 1 ? 'them' : 'it'} in Telegram or fix the name.` : null };
 }
 const tgReady = () => tg.state === 'ready';
 const TG_NEEDED = 'Connect Telegram in Settings to use Eurocomics';
 const volMeta = new Map(); // volume id -> { mb, nn }
 
+// chapter ids are "<chatId>:<messageId>" and opaque to the UI
 function volumes(sourceId, count, series) {
+  const chat = sourceId.startsWith('ec2') ? -1002002 : -1002001;
   const out = [];
   for (let v = 1; v <= count; v++) {
     const nn = String(v).padStart(2, '0');
     const mb = 120 + ((v * 53) % 280);
     const name = v === 5 ? `${series} - Tomo ${nn} - Edicion coleccionista con sobrecubierta y postales exclusivas (Planeta DeAgostini Comics, ${mb} MB)` : `${series} - Tomo ${nn} (Planeta Comic, ${mb} MB)`;
-    const id = `${sourceId}-m${1000 + v * 2}`;
+    const id = `${chat}:${1000 + v * 2}`;
     volMeta.set(id, { mb, nn });
     out.push({ id, number: String(v), volume: String(v), title: name, pages: null });
     if (v === 3) { // same volume from a second publisher stays a separate entry
-      const id2 = `${sourceId}-m${1001 + v * 2}`;
+      const id2 = `${chat}:${1001 + v * 2}`;
       volMeta.set(id2, { mb: 96, nn });
       out.push({ id: id2, number: String(v), volume: String(v), title: `${series} - Tomo ${nn} (Panini Manga, 96 MB, reduced)`, pages: null });
+    }
+    if (v === 2 || v === 3) { // the same volume in the Junior chat: different chat id, same number
+      const id3 = `-1003003:${2000 + v}`;
+      volMeta.set(id3, { mb: 150 + v, nn });
+      out.push({ id: id3, number: String(v), volume: String(v), title: `${series} - Tomo ${nn} - Edicion integral con extras de la serie original (Planeta Comic, ${150 + v} MB) (Junior)`, pages: null });
     }
   }
   return out;
@@ -144,10 +159,11 @@ function sourcesFor(m) {
     out.push({ source: 'eurocomics', sourceId: `ec-${m.id}`, title: hayate ? 'Hayate, el mayordomo de combate' : m.title, lang: 'es', chapterCount: Math.min(m.volumes, 12), url: null });
     if (hayate) out.push({ source: 'eurocomics', sourceId: `ec2-${m.id}`, title: 'Hayate (edicion Panini)', lang: 'es', chapterCount: 4, url: null });
   }
-  if (m.id % 4 === 1) { // Suwayomi: one match per language, different counts, one without a count
-    out.push({ source: 'suwayomi', sourceId: `sw-${m.id}-en`, title: m.title, lang: 'en', chapterCount: Math.max(1, n - 1), url: `http://localhost:4567/manga/${m.id}` });
-    out.push({ source: 'suwayomi', sourceId: `sw-${m.id}-es`, title: m.title, lang: 'es', chapterCount: Math.max(1, n - 12), url: `http://localhost:4567/manga/${m.id}` });
-    out.push({ source: 'suwayomi', sourceId: `sw-${m.id}-pt-br`, title: m.title, lang: 'pt-br', chapterCount: null, url: `http://localhost:4567/manga/${m.id}` });
+  if (m.id % 4 === 1) { // Suwayomi: one match per extension and language, regional codes included
+    const sw = (ext, tag, lang, count) => out.push({ source: 'suwayomi', sourceId: `sw-${m.id}-${tag}-${lang}`, title: `${ext} via Suwayomi`, lang, chapterCount: count, url: `http://localhost:4567/manga/${m.id}` });
+    sw('MangaDex', 'mdx', 'en', Math.max(1, n - 1)); sw('MangaDex', 'mdx', 'es', Math.max(1, n - 12)); sw('MangaDex', 'mdx', 'es-419', Math.max(1, n - 20));
+    sw('MangaDex', 'mdx', 'pt-BR', null); sw('MangaDex', 'mdx', 'all', Math.max(1, n + 4));
+    sw('Comick', 'cmk', 'en', Math.max(1, n - 3)); sw('Comick', 'cmk', 'es', Math.max(1, n - 15));
   }
   out.forEach((s) => sourceCount.set(s.sourceId, s.chapterCount));
   return out;
@@ -251,7 +267,7 @@ export async function invoke(cmd, args = {}) {
     case 'cancel_download': { const j = jobs.get(args.jobId); if (j) j.cancelled = true; return null; }
     case 'get_metadata': return metadata(args.manga, args.lang);
     case 'pick_folder': await wait(250); return '~/Manga';
-    case 'tg_status': await wait(250); return { ...tg };
+    case 'tg_status': await wait(250); return tgOut();
     case 'tg_set_credentials':
       await wait(300);
       if (!Number.isInteger(args.apiId) || args.apiId <= 0) throw 'The API ID must be a whole number.';
@@ -273,7 +289,7 @@ export async function invoke(cmd, args = {}) {
     case 'tg_submit_password':
       await wait(500);
       if (args.password !== 'secret') throw 'That password is not right. Use the two-step password you set in Telegram.';
-      tg = { ...tg, state: 'ready', channel: 'Eurocomics (Spanish manga)', error: null };
+      tg = { ...tg, state: 'ready', error: null };
       return null;
     case 'tg_logout': await wait(300); tg = { state: 'needs-login', phone: null, channel: null, error: null }; return null;
     case 'list_devices': return DEVICES;
@@ -281,7 +297,7 @@ export async function invoke(cmd, args = {}) {
     case 'set_settings': {
       if (!args.settings.outputDir) throw 'Output folder is empty';
       // the UI must never send Telegram keys or the removed Eurocomics URL here
-      for (const k of ['telegramApiId', 'telegramApiHash', 'eurocomicsUrl']) if (k in args.settings) throw `set_settings must not include ${k}`;
+      for (const k of ['telegramApiId', 'telegramApiHash', 'eurocomicsUrl', 'telegramChannel']) if (k in args.settings) throw `set_settings must not include ${k}`;
       settings = { ...settings, ...args.settings };
       return null;
     }
