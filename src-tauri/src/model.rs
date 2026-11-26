@@ -70,9 +70,12 @@ pub struct Settings {
     pub telegram_api_id: Option<i32>,
     #[serde(default)]
     pub telegram_api_hash: Option<String>,
-    /// Dialog title of the Eurocomics channel.
-    #[serde(default = "default_channel")]
-    pub telegram_channel: String,
+    /// Dialog titles of the Eurocomics chats (exact match, case-insensitive). Empty = default list.
+    #[serde(default)]
+    pub telegram_channels: Vec<String>,
+    /// Single-chat setting of older versions: read from old files and migrated by `normalize`, never written.
+    #[serde(default, skip_serializing)]
+    pub telegram_channel: Option<String>,
     /// Spanish downloads take ListadoManga data before AniList/MyAnimeList.
     #[serde(default = "yes")]
     pub prefer_listado_manga: bool,
@@ -82,8 +85,30 @@ fn yes() -> bool {
     true
 }
 
-pub fn default_channel() -> String {
-    "Eurocomicsss".into()
+pub fn default_channels() -> Vec<String> {
+    vec!["Eurocomicsss".into(), "Junior".into()]
+}
+
+impl Settings {
+    /// Trim and dedupe `telegram_channels`; fill it from the legacy `telegram_channel` or the defaults.
+    /// The old default (`Eurocomicsss` alone) migrates to the full default list.
+    pub fn normalize(&mut self) {
+        let mut seen: Vec<String> = Vec::new();
+        for c in self.telegram_channels.drain(..).collect::<Vec<_>>() {
+            let c = c.split_whitespace().collect::<Vec<_>>().join(" ");
+            if !c.is_empty() && !seen.iter().any(|s| s.eq_ignore_ascii_case(&c)) {
+                seen.push(c);
+            }
+        }
+        if seen.is_empty() {
+            seen = match self.telegram_channel.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+                Some(c) if !c.eq_ignore_ascii_case("Eurocomicsss") => vec![c.to_string()],
+                _ => default_channels(),
+            };
+        }
+        self.telegram_channels = seen;
+        self.telegram_channel = None;
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]

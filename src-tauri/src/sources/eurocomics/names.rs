@@ -169,26 +169,65 @@ pub fn series_match(query: &str, key: &str) -> f32 {
 
 pub const MATCH_MIN: f32 = 0.75;
 
-/// At most 3 short Telegram search queries from the candidate titles.
-pub fn build_queries(titles: &[String]) -> Vec<String> {
+/// Result-set sizes for one Telegram query: cheap first, wider only when needed.
+pub const LIMIT_FIRST: usize = 50;
+pub const LIMIT_WIDE: usize = 200;
+pub const LIMIT_FULL: usize = 300;
+const MAX_QUERIES: usize = 5;
+
+/// Ordered Telegram search queries from the candidate titles, cheapest and broadest first:
+/// 1. a short lead word per title ("akane"), 2. the full spaced title ("akane banashi"),
+/// 3. the hashtag form used in caption posts ("#AkaneBanashi").
+///
+/// Hyphens and punctuation become spaces, so "Akane-banashi" and "Akane Banashi" are one title.
+pub fn plan_queries(titles: &[String]) -> Vec<String> {
+    let leads: Vec<Vec<String>> = titles
+        .iter()
+        .map(|t| {
+            let lead = t.split([',', ':', '(', '!', '?']).next().unwrap_or("");
+            let lead = lead.split(" - ").next().unwrap_or(lead).split(" – ").next().unwrap_or(lead);
+            tokens(lead)
+        })
+        .filter(|s| !s.is_empty())
+        .collect();
+    let first = |s: &Vec<String>| if s.len() == 1 || s[0].chars().count() >= 4 { s[0].clone() } else { s.iter().take(2).cloned().collect::<Vec<_>>().join(" ") };
+    let hashtag = |s: &Vec<String>| format!("#{}", s.iter().map(|w| w.chars().next().map(|c| c.to_uppercase().collect::<String>() + &w[c.len_utf8()..]).unwrap_or_default()).collect::<String>());
+    let rounds = [
+        leads.iter().map(first).collect::<Vec<_>>(),
+        leads.iter().filter(|s| s.len() > 1).map(|s| s.join(" ")).collect(),
+        leads.iter().filter(|s| s.len() > 1).map(hashtag).collect(),
+    ];
     let mut out: Vec<String> = Vec::new();
-    for t in titles {
-        let lead = t.split([',', ':', '-', '–', '(', '!', '?']).next().unwrap_or("").trim();
-        let sig = tokens(lead);
-        let q = match sig.len() {
-            0 => continue,
-            1 => lead.to_string(),
-            _ if sig[0].chars().count() >= 4 => sig[0].clone(),
-            _ => sig.iter().take(2).cloned().collect::<Vec<_>>().join(" "),
-        };
+    for q in rounds.into_iter().flatten() {
         if !out.iter().any(|o| norm(o) == norm(&q)) {
             out.push(q);
         }
-        if out.len() == 3 {
-            break;
-        }
     }
+    out.truncate(MAX_QUERIES);
     out
+}
+
+/// What to do after one query returned `has_match` series-matching hits out of a possibly truncated result.
+#[derive(Debug, PartialEq)]
+pub enum Step {
+    /// Keep these hits.
+    Done,
+    /// Run the same query again with this larger limit.
+    Widen(usize),
+    /// Nothing usable: try the next query.
+    Next,
+}
+
+/// Not "zero raw results" but "no series-matching document" decides to move on, and a truncated
+/// result without a match is widened once before giving up. `full` (listing every volume) also widens
+/// a truncated result that already matched.
+pub fn next_step(limit: usize, truncated: bool, has_match: bool, full: bool) -> Step {
+    match (has_match, truncated) {
+        (true, true) if full && limit < LIMIT_FULL => Step::Widen(LIMIT_FULL),
+        (true, _) => Step::Done,
+        (false, true) if limit < LIMIT_WIDE => Step::Widen(LIMIT_WIDE),
+        (false, _) => Step::Next,
+    }
 }
 
 #[cfg(test)]
@@ -236,8 +275,37 @@ mod tests {
     #[test]
     fn short_queries() {
         let t = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(build_queries(&t(&["Hayate, mayordomo de combate", "Hayate no Gotoku!", "Hayate the Combat Butler"])), ["Hayate"]);
-        assert_eq!(build_queries(&t(&["One Piece", "Berserk"])), ["one piece", "Berserk"]);
+        // Spanish title, romaji and English title of Hayate all start with the same broad query
+        assert_eq!(plan_queries(&t(&["Hayate, mayordomo de combate", "Hayate no Gotoku!", "Hayate the Combat Butler"]))[0], "hayate");
+        // hyphen == space: lead word, spaced title, hashtag form
+        assert_eq!(plan_queries(&t(&["Akane-banashi"])), ["akane", "akane banashi", "#AkaneBanashi"]);
+        assert_eq!(plan_queries(&t(&["Akane Banashi"])), plan_queries(&t(&["Akane-banashi"])));
+        assert_eq!(plan_queries(&t(&["One Piece", "Berserk"])), ["one piece", "berserk", "#OnePiece"]);
+        assert!(plan_queries(&t(&["あかね噺", "!!"])).is_empty() || plan_queries(&t(&["!!"])).is_empty());
+        assert!(plan_queries(&t(&["a b c d e f g h i j", "k l m n o p q"])).len() <= 5);
+    }
+
+    #[test]
+    fn hyphenated_title_matches_spaced_file_series() {
+        assert!(series_match("Akane-banashi", "akane banashi") > 0.99);
+        assert!(series_match("Akane-banashi", "akanebanashi") >= MATCH_MIN); // joined spelling
+        assert!(series_match("Akane-banashi", "inspectora akane tsunemori psycho pass") < MATCH_MIN);
+        assert!(series_match("Akane-banashi", "cells at work akane shimizu") < MATCH_MIN);
+    }
+
+    #[test]
+    fn adaptive_fallback_steps() {
+        // match found in a complete result: done
+        assert_eq!(next_step(LIMIT_FIRST, false, true, false), Step::Done);
+        // raw results but none matches the series (e.g. only "Psycho-Pass Akane"): move on, not stop
+        assert_eq!(next_step(LIMIT_FIRST, false, false, false), Step::Next);
+        // truncated without a match: widen once, then move on
+        assert_eq!(next_step(LIMIT_FIRST, true, false, false), Step::Widen(LIMIT_WIDE));
+        assert_eq!(next_step(LIMIT_WIDE, true, false, false), Step::Next);
+        // listing all volumes widens a truncated matching result; plain search keeps it fast
+        assert_eq!(next_step(LIMIT_FIRST, true, true, true), Step::Widen(LIMIT_FULL));
+        assert_eq!(next_step(LIMIT_FIRST, true, true, false), Step::Done);
+        assert_eq!(next_step(LIMIT_FULL, true, true, true), Step::Done);
     }
 
     #[test]
