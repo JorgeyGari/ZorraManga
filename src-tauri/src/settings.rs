@@ -8,12 +8,14 @@ pub fn defaults(download_dir: &Path) -> Settings {
         grayscale: true,
         split_spreads: true,
         crop_margins: false,
-        rtl: true,
+        rtl: None,
         lang: "en".into(),
-        eurocomics_url: None,
         suwayomi_url: None,
         bato_url: None,
         prefer_listado_manga: true,
+        telegram_api_id: None,
+        telegram_api_hash: None,
+        telegram_channel: crate::model::default_channel(),
     }
 }
 
@@ -39,10 +41,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("manga-tui-test-{}", std::process::id()));
         let p = dir.join("settings.json");
         let mut s = defaults(Path::new("/tmp"));
-        s.eurocomics_url = Some("http://x".into());
+        s.suwayomi_url = Some("http://x".into());
         save(&p, &s).unwrap();
         let raw = std::fs::read_to_string(&p).unwrap();
-        assert!(raw.contains("\"outputDir\"") && raw.contains("\"eurocomicsUrl\""));
+        assert!(raw.contains("\"outputDir\"") && raw.contains("\"suwayomiUrl\""));
         assert_eq!(load(&p, defaults(Path::new("/nope"))), s);
         // settings sent by a frontend that does not know `batoUrl` still parse
         let mut old: serde_json::Value = serde_json::from_str(&raw).unwrap();

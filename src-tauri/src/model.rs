@@ -57,13 +57,22 @@ pub struct Settings {
     pub grayscale: bool,
     pub split_spreads: bool,
     pub crop_margins: bool,
-    pub rtl: bool,
+    /// Reading direction override: `None` = automatic from the series metadata (Japanese manga = right-to-left).
+    #[serde(default)]
+    pub rtl: Option<bool>,
     pub lang: String,
-    pub eurocomics_url: Option<String>,
     pub suwayomi_url: Option<String>,
     /// Bato mirror base URL; the bato.to domains were shut down, so this must point at a live mirror.
     #[serde(default)]
     pub bato_url: Option<String>,
+    /// From my.telegram.org. Written only by `tg_set_credentials`; `set_settings` keeps the stored values.
+    #[serde(default)]
+    pub telegram_api_id: Option<i32>,
+    #[serde(default)]
+    pub telegram_api_hash: Option<String>,
+    /// Dialog title of the Eurocomics channel.
+    #[serde(default = "default_channel")]
+    pub telegram_channel: String,
     /// Spanish downloads take ListadoManga data before AniList/MyAnimeList.
     #[serde(default = "yes")]
     pub prefer_listado_manga: bool,
@@ -71,6 +80,10 @@ pub struct Settings {
 
 fn yes() -> bool {
     true
+}
+
+pub fn default_channel() -> String {
+    "Eurocomicsss".into()
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -83,4 +96,18 @@ pub struct Progress {
     pub total: u32,
     pub path: Option<String>,
     pub error: Option<String>,
+    /// Bytes received / expected while a volume file is downloading. Absent for page-based sources.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_bytes: Option<u64>,
+    /// What `done`/`total` count: `"pages"` (default) or `"percent"` while a volume file downloads.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unit: Option<&'static str>,
+}
+
+impl Progress {
+    pub fn new(job_id: &str, chapter_id: &str, state: &'static str) -> Self {
+        Self { job_id: job_id.into(), chapter_id: chapter_id.into(), state, done: 0, total: 0, path: None, error: None, bytes: None, total_bytes: None, unit: None }
+    }
 }

@@ -79,7 +79,8 @@ impl Source for MangaDex {
         "mangadex"
     }
 
-    async fn search(&self, title: &str, lang: &str) -> Res<Vec<SourceMatch>> {
+    async fn search(&self, titles: &[String], lang: &str) -> Res<Vec<SourceMatch>> {
+        let title = titles.first().map(String::as_str).unwrap_or_default();
         let q = [
             ("title", title.to_string()),
             ("limit", "5".into()),

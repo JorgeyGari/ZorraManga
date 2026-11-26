@@ -39,7 +39,8 @@ impl Source for Bato {
         "bato"
     }
 
-    async fn search(&self, title: &str, lang: &str) -> Res<Vec<SourceMatch>> {
+    async fn search(&self, titles: &[String], lang: &str) -> Res<Vec<SourceMatch>> {
+        let title = titles.first().map(String::as_str).unwrap_or_default();
         let q = "query($select: Search_Comic_Select){get_search_comic(select:$select){items{id data{name tranLang urlPath chaps_normal}}}}";
         let d = self.gql(q, json!({"select": {"word": title, "page": 1, "size": 5, "incTLangs": [lang]}}), "Bato search").await?;
         Ok(d["get_search_comic"]["items"].as_array().map(|a| a.iter().filter_map(|i| {
