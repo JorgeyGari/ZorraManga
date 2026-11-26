@@ -1,12 +1,7 @@
 # Art credit
 
-Magic Girl sprites by CatOnKeyboard, OpenGameArt.org, licensed OGA-BY 3.0. https://opengameart.org/content/15-pixel-art-magic-girl-idle-walk
+Little Witch by sinhpng, OpenGameArt.org, CC0 (public domain; credit not required, given anyway). https://opengameart.org/content/little-witch-0
 
-License: https://opengameart.org/content/faq#oga-by
+Sheet used, unmodified: `ui/art/little-witch.png` (232x46, 4 frames of 58x46). https://opengameart.org/sites/default/files/little_witch_sheet_58x46_per_frame.png
 
-Files used (unmodified, in `ui/art/`):
-
-- `Magic_Girl_Walk_Right_animation.png`, 174x44, 6 frames of 29x44. https://opengameart.org/sites/default/files/Magic_Girl_Walk_Right_animation.png
-- `Magic_Girl_Walk_animation.png`, 228x44, 6 frames of 38x44 (left-facing, kept for reference, not shown). https://opengameart.org/sites/default/files/Magic_Girl_Walk_animation.png
-
-The loading chip shows the right-facing walk cycle at 2x scale (58x88 pixel frames) with `image-rendering: pixelated`; CSS `steps(6)` advances the frames and a short translate makes her walk along the chip. A light rounded backing is drawn behind her so she stays visible in dark mode. No pixels or colours of the sprite were changed.
+It is shown at 1x with `image-rendering: pixelated`; CSS `steps(4)` advances the frames in place.
