@@ -28,7 +28,7 @@ cargo clippy --all-targets
 - `ui/` frontend, served as-is (`withGlobalTauri`).
 - `src-tauri/src/`: `anilist.rs` metadata, `sources/` (one `Source` trait; `mangadex`, `bato`, `eurocomics`, `suwayomi`),
   `kobo.rs` device table + image pipeline, `comicinfo.rs`, `download.rs` job runner, `settings.rs`.
-- Settings: `settings.json` in the OS app config dir (Settings screen edits it).
+- Settings: `settings.json` in the OS app config dir (Settings screen edits it). The Telegram API hash is stored there in plain text.
 
 ## Settings
 
@@ -39,20 +39,39 @@ Edited in the app (gear icon), stored as `settings.json` in the app config dir.
 | `outputDir` | Root folder; files go to `<outputDir>/<Series>/` (folder picker in the UI) |
 | `device` | Kobo profile id (`nia`, `clara`, `libra`, `elipsa`, `sage`); empty = pages untouched |
 | `grayscale`, `splitSpreads`, `cropMargins` | Kobo image options |
-| `rtl` | Right-to-left: `Manga=YesAndRightToLeft`, spreads split right page first |
+| `rtl` | Reading direction override: `true`/`false`, or `null` (default) = automatic per series (Japanese / ListadoManga "Oriental" = right-to-left, KR/CN = left-to-right, unknown = right-to-left). Drives `Manga=YesAndRightToLeft` and which half of a split spread comes first |
 | `lang` | Chapter / metadata language (`en`, `es`, ...) |
 | `preferListadoManga` | Spanish downloads use ListadoManga data first (default true) |
-| `eurocomicsUrl`, `suwayomiUrl`, `batoUrl` | Optional source endpoints; empty = source disabled (MangaDex always on, Bato needs a live mirror) |
+| `suwayomiUrl`, `batoUrl` | Optional source endpoints; empty = source disabled (MangaDex always on, Bato needs a live mirror) |
+| `telegramApiId`, `telegramApiHash` | Your Telegram API credentials (see Eurocomics). Written by the *Connect Telegram* form, kept when other settings are saved |
+| `telegramChannel` | Title of the Eurocomics channel (default `Eurocomicsss`, case-insensitive; falls back to any chat containing `eurocomics`, skipping `+` and crowdfunding groups) |
 
 ## Sources
 
 - **MangaDex**: official REST API, `Retry-After` honoured on 429.
 - **Bato**: GraphQL at `<batoUrl>/ap2/`. The bato.to domains are currently shut down; set a live mirror in `batoUrl`. Unverified.
-- **Eurocomics**: set `eurocomicsUrl` to your own service (e.g. the Telegram 'Las Cositas' indexer) exposing three JSON routes (`sources/eurocomics.rs`):
-  - `GET {base}/search?q=<title>&lang=<iso>` -> `[{"id","title","lang","chapterCount"?,"url"?}]`
-  - `GET {base}/chapters?id=<id>&lang=<iso>` -> `[{"id","number","volume"?,"title"?,"pages"?}]`
-  - `GET {base}/pages?chapter=<id>` -> `["image url (absolute, or relative to base)", ...]`
+- **Eurocomics**: Spanish manga/comic *volumes* from the Telegram channel `Eurocomicsss` through your own Telegram account (see below).
 - **Suwayomi**: set `suwayomiUrl` (e.g. `http://localhost:4567`) to reuse Tachiyomi extensions through Suwayomi-Server. Unverified.
+
+## Eurocomics (Telegram)
+
+Eurocomics is a members-only Telegram channel with one `.cbz`/`.cbr` per volume. The app logs in as **you** (a user session, like Telegram Desktop), searches the channel and downloads the volume files.
+
+1. Get an `api_id` and `api_hash`: sign in at <https://my.telegram.org> > *API development tools* > create an application (any name). Keep them private.
+2. In the app: Settings > *Connect Telegram*: enter api_id/api_hash, your phone number (`+34...`), the code Telegram sends you, and your two-step password if you have one. The session is stored in the app config dir (`telegram.session`) and survives restarts. Your account must already be a member of the channel.
+3. Search a manga, pick the **Eurocomics** source, choose volumes and download. Each volume becomes `<Series>/<Series> - Vol 03.cbz`.
+
+How it works: `messages.search` on the channel for 1-3 short queries from the Spanish/romaji titles; file names such as `Shigurui - Tomo 13 (Eurocomiccs).cbz` or `Salaryman Z 05 Panini Manga [Taiga & Eurocomicss].cbr` are parsed into series/volume/publisher and matched to your manga by title tokens; the caption post (`#Hayate mayordomo de combate 1 #Primicia`) is used when the file name is poor. Downloads use 512 KB parts, resume and retry 3 times, and wait on Telegram flood limits.
+
+Archives are detected by magic bytes, not extension. Only images are kept (no `__MACOSX`, dotfiles, `Thumbs.db` or existing `ComicInfo.xml`), pages are naturally sorted, optimized for the chosen Kobo device and rewritten as a clean CBZ with full `ComicInfo.xml`.
+
+- **CBR / RAR / 7z need 7-Zip**: Arch `sudo pacman -S 7zip`; Debian/Ubuntu `sudo apt install 7zip` (provides `7zz`). `7z` or `unrar` on PATH also work. The proprietary UnRAR is not bundled.
+- **PDF** needs poppler (`pdfimages` or `pdftoppm`).
+- Do not run the app and another Telegram client with the same session file; the app has its own session and never touches your other clients' sessions.
+
+### Kobo naming
+
+Stock Kobo firmware shows the *file name* as the title and ignores `ComicInfo.xml`; Calibre, Komga, Kavita and KOReader read it. So volumes are named `<Series> - Vol 03.cbz`, page 1 is the real cover, `ComicInfo.xml` carries both `<Number>` and `<Volume>`, and `cover.jpg` sits beside the volumes. Other sources keep chapter names (`<Series> Vol 3 - Ch 003.cbz`).
 
 ## Notes
 
