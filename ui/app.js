@@ -1,4 +1,4 @@
-import { invoke, listen, mocked } from './api.js';
+import { invoke, listen, mocked, openExternal } from './api.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -14,6 +14,8 @@ const h = (tag, attrs = {}, ...kids) => {
   return e;
 };
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+// replaceChildren would print "false"/"null"; drop them.
+const put = (el, ...kids) => el.replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
 const nice = (s) => (s ? s[0].toUpperCase() + s.slice(1).toLowerCase().replaceAll('_', ' ') : '');
 const plain = (html) => new DOMParser().parseFromString(String(html || '').replace(/<br\s*\/?>/gi, ' '), 'text/html').body.textContent.trim();
 const langName = (c) => { try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(c); } catch { return c; } };
@@ -126,7 +128,7 @@ function renderResults() {
     return box.replaceChildren(h('div', { class: 'empty' }, h('h2', { text: `No manga found for "${S.query}"` }),
       h('p', { text: 'Check the spelling or try the original title.' })));
   }
-  box.replaceChildren(
+  put(box,
     h('div', { class: 'grid' }, S.results.map((m) => h('button', {
       type: 'button', class: 'tile' + (S.manga?.id === m.id ? ' sel' : ''), 'data-id': m.id,
       'aria-pressed': String(S.manga?.id === m.id), 'aria-label': m.title, onclick: () => selectManga(m),
@@ -136,7 +138,7 @@ function renderResults() {
 
 /* ---------- detail panel ---------- */
 function selectManga(m) {
-  S.manga = m; S.sources = null; S.src = -1; S.chapters = null; S.sel = new Set(); S.last = -1;
+  S.manga = m; S.sources = null; S.src = -1; S.chapters = null; S.sel = new Set(); S.last = -1; S.meta = null;
   document.querySelectorAll('.tile').forEach((t) => {
     const on = t.dataset.id == m.id;
     t.classList.toggle('sel', on);
@@ -146,6 +148,7 @@ function selectManga(m) {
   openPanel();
   if (narrow.matches) $('.p-back').focus();
   loadSources();
+  loadMeta();
 }
 
 function renderPanel() {
@@ -155,28 +158,128 @@ function renderPanel() {
     return p.replaceChildren(h('div', { class: 'p-empty' }, h('h2', { text: 'Nothing selected yet' }),
       h('p', { text: 'Pick a cover to see its synopsis, sources and chapters here.' })));
   }
-  const syn = plain(m.description) || 'No synopsis available.';
-  const synEl = h('p', { class: 'synopsis' + (syn.length > 200 ? ' clamp' : ''), text: syn });
-  const more = syn.length > 200 && h('button', {
-    type: 'button', class: 'link', text: 'Read more', 'aria-expanded': 'false',
-    onclick: (e) => { const open = synEl.classList.toggle('clamp') === false; e.target.textContent = open ? 'Show less' : 'Read more'; e.target.setAttribute('aria-expanded', String(open)); },
-  });
-  const chips = [m.year, nice(m.status), m.chapters ? plural(m.chapters, 'chapter') : null].filter(Boolean).map((t) => h('span', { class: 'chip', text: String(t) }));
-  if (m.score) chips.push(h('span', { class: 'chip score', text: `Score ${(m.score / 10).toFixed(1)}` }));
   p.replaceChildren(
     h('button', { type: 'button', class: 'pill ghost small p-back', text: 'Back to results', onclick: () => { closePanel(); $('#results .sel')?.focus(); } }),
     h('div', { class: 'p-scroll swap' },
       h('div', { class: 'hero' },
         h('div', { class: 'cover-wrap' }, cover(m)),
-        h('div', {}, h('h2', { text: m.title }), m.titleNative && h('p', { class: 'native', lang: 'ja', text: m.titleNative }),
-          h('div', { class: 'chips' }, chips),
-          h('div', { class: 'chips' }, (m.genres || []).slice(0, 4).map((g) => h('span', { class: 'chip genre', text: g })))),
-        synEl),
-      more && h('div', { style: 'margin-top:6px' }, more),
+        h('div', {}, h('h2', { id: 'h-title', text: m.title }), h('p', { class: 'native', id: 'h-native', lang: 'ja', text: m.titleNative || '' }),
+          h('div', { class: 'chips', id: 'h-chips' })),
+        h('div', { class: 'syn', id: 'syn' })),
+      h('section', { class: 'sec', 'aria-labelledby': 'h-det' }, h('h3', { id: 'h-det', text: 'Details' }), h('div', { id: 'details' })),
+      h('section', { class: 'sec', id: 'vols', 'aria-labelledby': 'h-vol', hidden: true }, h('h3', { id: 'h-vol', text: 'Volumes' }), h('div', { id: 'volbox' })),
       h('section', { class: 'sec', 'aria-labelledby': 'h-src' }, h('h3', { id: 'h-src', text: 'Sources' }), h('div', { id: 'sources' })),
       h('section', { class: 'sec', 'aria-labelledby': 'h-ch' }, h('h3', { id: 'h-ch', text: 'Chapters' }), h('div', { id: 'chapters' }))),
     h('div', { class: 'p-foot' }, h('button', { type: 'button', id: 'dl', class: 'pill primary', onclick: download })));
-  renderSources(); renderChapters();
+  paintHero(m.title, m.titleNative, m.status, m.year, plain(m.description));
+  renderDetails(); renderVolumes(); renderSources(); renderChapters();
+}
+
+function paintHero(title, native, status, year, summary) {
+  $('#h-title').textContent = title;
+  $('#h-native').textContent = native || '';
+  $('#h-chips').replaceChildren(...[nice(status), year].filter(Boolean).map((t) => h('span', { class: 'chip', text: String(t) })));
+  const syn = summary || 'No synopsis available.';
+  const long = syn.length > 220;
+  const el = h('p', { class: 'synopsis' + (long ? ' clamp' : ''), text: syn });
+  put($('#syn'), el, long && h('button', {
+    type: 'button', class: 'link', text: 'Read more', 'aria-expanded': 'false',
+    onclick: (e) => { const open = el.classList.toggle('clamp') === false; e.target.textContent = open ? 'Show less' : 'Read more'; e.target.setAttribute('aria-expanded', String(open)); },
+  }));
+}
+
+/* ---------- merged metadata ---------- */
+const PROV = { anilist: 'AniList', mal: 'MyAnimeList', myanimelist: 'MyAnimeList', listadomanga: 'ListadoManga', mangadex: 'MangaDex' };
+const prov = (p) => PROV[String(p).toLowerCase()] || nice(String(p));
+const FIELDS = { title: 'Title', titleOriginal: 'Original title', summary: 'Synopsis', authors: 'Authors', artists: 'Artists', publisher: 'Publisher', status: 'Status', year: 'Year', startDate: 'Start date', volumes: 'Volumes', chapters: 'Chapters', score: 'Score', genres: 'Genres', tags: 'Tags', demographic: 'Demographic', ageRating: 'Age rating', coverUrl: 'Cover', volumeInfo: 'Volume details', altTitles: 'Alternative titles' };
+const fmtDate = (s) => { const d = new Date(s); return Number.isNaN(+d) ? String(s) : d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }); };
+const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
+
+async function loadMeta() {
+  const m = S.manga;
+  renderDetails(); renderVolumes();
+  try {
+    const d = await invoke('get_metadata', { manga: m, lang: S.settings?.lang });
+    if (m !== S.manga) return; // stale response
+    S.meta = d;
+    paintHero(d.title || m.title, d.titleOriginal || m.titleNative, d.status || m.status, d.year || m.year, plain(d.summary) || plain(m.description));
+    preferSpanish();
+  } catch (e) {
+    if (m !== S.manga) return;
+    S.meta = String(e);
+  }
+  renderDetails(); renderVolumes();
+}
+
+// Spanish edition + Spanish UI language: show the Eurocomics tab first (only until the user picks one).
+function preferSpanish() {
+  const s = S.sources;
+  if (!Array.isArray(s) || S.src >= 0 || !S.meta?.spanishEdition || !/^es/i.test(S.settings?.lang || '')) return;
+  s.sort((a, b) => (b.source === 'eurocomics') - (a.source === 'eurocomics'));
+  renderSources();
+}
+
+function linkList(d) {
+  const ids = d.ids || {}, out = [];
+  if (ids.anilist) out.push(['AniList', `https://anilist.co/manga/${encodeURIComponent(ids.anilist)}`]);
+  if (ids.mal) out.push(['MyAnimeList', `https://myanimelist.net/manga/${encodeURIComponent(ids.mal)}`]);
+  if (ids.listadomanga) out.push(['ListadoManga', `https://www.listadomanga.es/coleccion.php?id=${encodeURIComponent(ids.listadomanga)}`]);
+  for (const l of (d.links || []).slice(0, 8)) {
+    const url = typeof l === 'string' ? l : l?.url;
+    if (!/^https?:\/\//.test(url || '') || out.some((o) => o[1] === url)) continue;
+    out.push([(typeof l === 'object' && (l.name || l.label || l.site)) || host(url), url]);
+  }
+  return out;
+}
+
+function renderDetails() {
+  const box = $('#details');
+  if (!box) return;
+  const d = S.meta;
+  if (d == null) {
+    return box.replaceChildren(h('div', { class: 'skel', role: 'status' }, h('p', { class: 'hint', text: 'Loading details' }),
+      [92, 70, 84, 56].map((w) => h('i', { class: 'line', style: `width:${w}%` }))));
+  }
+  if (typeof d === 'string') return box.replaceChildren(errBox('Could not load details', d, 'The basic info above is still shown', loadMeta));
+  const fs = d.fieldSources || {};
+  const rows = [
+    ['Authors', 'authors', d.authors], ['Artists', 'artists', d.artists], ['Publisher', 'publisher', d.publisher],
+    ['Status', 'status', nice(d.status)], ['Year', d.startDate ? 'startDate' : 'year', d.startDate ? fmtDate(d.startDate) : d.year],
+    ['Volumes', 'volumes', d.volumes], ['Chapters', 'chapters', d.chapters], ['Score', 'score', d.score != null ? `${Number(d.score).toFixed(1)} out of 10` : null],
+    ['Demographic', 'demographic', nice(d.demographic)], ['Age rating', 'ageRating', d.ageRating],
+  ].filter(([, , v]) => v != null && v !== '' && !(Array.isArray(v) && !v.length)).flatMap(([label, f, v]) => [
+    h('dt', { text: label }),
+    h('dd', { text: Array.isArray(v) ? v.join(', ') : String(v), title: fs[f] ? `From ${prov(fs[f])}` : null, class: fs[f] ? 'tip' : null }),
+  ]);
+  const provs = [...new Set((d.providers || []).map(prov))];
+  const links = linkList(d);
+  put(box,
+    d.spanishEdition && h('p', { class: 'note', text: d.publisher ? `Published in Spanish by ${d.publisher}` : 'Published in Spanish' }),
+    rows.length ? h('dl', { class: 'facts' }, rows) : null,
+    (d.genres?.length || d.tags?.length) ? h('div', { class: 'chips' },
+      (d.genres || []).map((g) => h('span', { class: 'chip genre', text: g })),
+      (d.tags || []).slice(0, 16).map((t) => h('span', { class: 'chip', text: t }))) : null,
+    d.altTitles?.length ? h('details', { class: 'fold' }, h('summary', { text: `Alternative titles (${d.altTitles.length})` }),
+      h('ul', {}, d.altTitles.map((t) => h('li', { text: t })))) : null,
+    links.length ? h('div', { class: 'links' }, links.map(([name, url]) => h('a', {
+      class: 'pill small ghost', href: url, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `${name}, opens in your browser`, text: name,
+      onclick: (e) => { e.preventDefault(); openExternal(url); },
+    }))) : null,
+    provs.length ? h('p', { class: 'prov', text: `From ${provs.length > 1 ? provs.slice(0, -1).join(', ') + ' and ' + provs.at(-1) : provs[0]}` }) : null,
+    Object.keys(fs).length ? h('details', { class: 'fold' }, h('summary', { text: 'Where each detail comes from' }),
+      h('ul', {}, Object.entries(fs).map(([f, p]) => h('li', { text: `${FIELDS[f] || nice(f)}: ${prov(p)}` })))) : null);
+}
+
+function renderVolumes() {
+  const sec = $('#vols');
+  if (!sec) return;
+  const v = Array.isArray(S.meta?.volumeInfo) ? S.meta.volumeInfo : [];
+  sec.hidden = !v.length;
+  if (!v.length) return;
+  $('#volbox').replaceChildren(h('ul', { class: 'vols', tabindex: '0', 'aria-label': 'Volumes, scroll sideways' }, v.map((x) => h('li', { title: x.isbn ? `ISBN ${x.isbn}` : null },
+    h('div', { class: 'vcover' }, cover({ title: `Volume ${x.volume}`, coverUrl: x.coverUrl })),
+    h('b', { text: `Volume ${x.volume}` }),
+    x.releaseDate && h('span', { text: fmtDate(x.releaseDate) })))));
 }
 
 async function loadSources() {
@@ -186,6 +289,7 @@ async function loadSources() {
     const r = await invoke('find_sources', { manga: m });
     if (m !== S.manga) return;
     S.sources = r;
+    preferSpanish();
     renderSources();
     if (r.length === 1) setSource(0);
   } catch (e) {
@@ -369,14 +473,22 @@ function openSheet() {
   f.device.value = s.device;
   f.lang.replaceChildren(...(LANGS.includes(s.lang) ? LANGS : [s.lang, ...LANGS]).map((l) => h('option', { value: l, text: langName(l) })));
   f.lang.value = s.lang;
-  for (const k of ['grayscale', 'splitSpreads', 'cropMargins', 'rtl']) f[k].checked = !!s[k];
+  for (const k of ['grayscale', 'splitSpreads', 'cropMargins', 'rtl', 'preferListadoManga']) f[k].checked = !!s[k];
   f.eurocomicsUrl.value = s.eurocomicsUrl || ''; f.suwayomiUrl.value = s.suwayomiUrl || '';
   $('#settingsBtn').setAttribute('aria-expanded', 'true');
   $('#backdrop').hidden = false;
   $('#sheet').inert = false;
   $('#sheet').classList.add('open');
-  f.outputDir.focus();
+  $('#pickFolder').focus();
 }
+$('#pickFolder').addEventListener('click', async () => {
+  try {
+    const dir = await invoke('pick_folder');
+    if (dir) $('#outputDir').value = dir; // null means the dialog was cancelled
+  } catch (e) {
+    fail('Could not open the folder dialog', String(e), 'Try again, or restart the app');
+  }
+});
 function closeSheet() {
   $('#sheet').classList.remove('open');
   $('#sheet').inert = true;
@@ -396,7 +508,7 @@ $('#settingsForm').addEventListener('submit', async (e) => {
   const f = e.target;
   const next = {
     outputDir: f.outputDir.value.trim(), device: f.device.value, lang: f.lang.value,
-    grayscale: f.grayscale.checked, splitSpreads: f.splitSpreads.checked, cropMargins: f.cropMargins.checked, rtl: f.rtl.checked,
+    grayscale: f.grayscale.checked, splitSpreads: f.splitSpreads.checked, cropMargins: f.cropMargins.checked, rtl: f.rtl.checked, preferListadoManga: f.preferListadoManga.checked,
     eurocomicsUrl: f.eurocomicsUrl.value.trim(), suwayomiUrl: f.suwayomiUrl.value.trim(),
   };
   try {
@@ -427,7 +539,7 @@ renderEmpty(); renderPanel(); setView('search'); syncPanel();
 $('#queue').append(h('div', { class: 'empty', id: 'queue-empty' }, h('h2', { text: 'Nothing downloading yet' }),
   h('p', { text: 'Pick a manga, choose its chapters, then press Download.' })));
 listen('download-progress', onProgress);
-S.settings = { outputDir: '', device: '', grayscale: true, splitSpreads: true, cropMargins: true, rtl: true, lang: 'en', eurocomicsUrl: '', suwayomiUrl: '' };
+S.settings = { outputDir: '', device: '', grayscale: true, splitSpreads: true, cropMargins: true, rtl: true, preferListadoManga: true, lang: 'en', eurocomicsUrl: '', suwayomiUrl: '' };
 try {
   [S.settings, S.devices] = await Promise.all([invoke('get_settings'), invoke('list_devices')]);
 } catch (e) {

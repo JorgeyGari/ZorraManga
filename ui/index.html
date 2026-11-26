@@ -73,9 +73,13 @@
 <div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" inert>
   <form id="settingsForm" class="settings">
     <h2 id="sheetTitle">Settings</h2>
-    <label class="field wide">Output folder
-      <input name="outputDir" type="text" autocomplete="off" spellcheck="false" placeholder="/home/you/Manga">
-    </label>
+    <div class="field wide">
+      <label for="outputDir">Output folder</label>
+      <div class="pathrow">
+        <input id="outputDir" name="outputDir" type="text" readonly placeholder="No folder chosen">
+        <button type="button" id="pickFolder" class="pill primary">Choose folder</button>
+      </div>
+    </div>
     <label class="field">Kobo device
       <select name="device"></select>
     </label>
@@ -87,6 +91,7 @@
       <label class="check"><input type="checkbox" name="splitSpreads"><span class="mini"></span>Split spreads</label>
       <label class="check"><input type="checkbox" name="cropMargins"><span class="mini"></span>Crop margins</label>
       <label class="check"><input type="checkbox" name="rtl"><span class="mini"></span>Right to left</label>
+      <label class="check wide"><input type="checkbox" name="preferListadoManga"><span class="mini"></span>Prefer ListadoManga for Spanish details</label>
     </div>
     <label class="field wide">Eurocomics URL
       <input name="eurocomicsUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://">
