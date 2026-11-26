@@ -100,6 +100,12 @@ fn jpeg(im: &DynamicImage, quality: u8) -> Res<Vec<u8>> {
     Ok(buf)
 }
 
+/// Re-encode any supported image as JPEG (used for the series cover).
+pub fn to_jpeg(data: &[u8]) -> Res<Vec<u8>> {
+    let im = image::load_from_memory(data).map_err(|e| format!("Could not decode cover image: {e}"))?;
+    jpeg(&DynamicImage::ImageRgb8(im.to_rgb8()), 90)
+}
+
 /// Source image bytes -> JPEG pages (two when a landscape spread is split).
 pub fn process_page(data: &[u8], o: &Opts, allow_split: bool) -> Res<Vec<Vec<u8>>> {
     let bad = |e: image::ImageError| format!("Could not decode a page image ({e}); the source may have served a broken or unsupported file.");

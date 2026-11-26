@@ -3,6 +3,7 @@ mod comicinfo;
 mod download;
 mod http;
 mod kobo;
+mod metadata;
 mod model;
 mod settings;
 mod sources;
@@ -17,6 +18,7 @@ use tauri::{Emitter, Manager, State};
 
 struct AppState {
     http: reqwest::Client,
+    metadata: metadata::Providers,
     settings: RwLock<Settings>,
     settings_path: PathBuf,
     jobs: Mutex<HashMap<String, Arc<AtomicBool>>>,
@@ -65,6 +67,12 @@ async fn list_chapters(state: State<'_, AppState>, source: String, source_id: St
 }
 
 #[tauri::command]
+async fn get_metadata(state: State<'_, AppState>, manga: Manga, lang: Option<String>) -> Res<metadata::Metadata> {
+    let s = state.settings();
+    Ok(state.metadata.get(&manga, lang.as_deref().unwrap_or(&s.lang), s.prefer_listado_manga).await)
+}
+
+#[tauri::command]
 async fn start_download(app: tauri::AppHandle, state: State<'_, AppState>, manga: Manga, source: String, source_id: String, chapter_ids: Vec<String>) -> Res<String> {
     let settings = state.settings();
     if settings.output_dir.trim().is_empty() {
@@ -83,10 +91,16 @@ async fn start_download(app: tauri::AppHandle, state: State<'_, AppState>, manga
     for c in &chapter_ids {
         emit(model::Progress { job_id: id.clone(), chapter_id: c.clone(), state: "queued", done: 0, total: 0, path: None, error: None });
     }
-    let job = download::Job { id: id.clone(), manga, source_id, chapter_ids, settings, cancel };
     let http = state.http.clone();
     let done_id = id.clone();
+    let job_id = id.clone();
     tauri::async_runtime::spawn(async move {
+        // Once per job; slow or failing providers degrade to the AniList search data.
+        let st = app.state::<AppState>();
+        let meta = tokio::time::timeout(std::time::Duration::from_secs(90), st.metadata.get(&manga, &settings.lang, settings.prefer_listado_manga))
+            .await
+            .unwrap_or_else(|_| metadata::from_manga(&manga));
+        let job = download::Job { id: job_id, meta, source_id, chapter_ids, settings, cancel };
         download::run(job, src, http, emit).await;
         app.state::<AppState>().jobs.lock().expect("jobs lock").remove(&done_id);
     });
@@ -123,8 +137,10 @@ pub fn run() {
             let dl = app.path().download_dir().unwrap_or_else(|_| PathBuf::from("."));
             let path = app.path().app_config_dir()?.join("settings.json");
             let s = settings::load(&path, settings::defaults(&dl));
+            let client = http::client();
             app.manage(AppState {
-                http: http::client(),
+                metadata: metadata::Providers::new(client.clone(), app.path().app_cache_dir()?),
+                http: client,
                 settings: RwLock::new(s),
                 settings_path: path,
                 jobs: Mutex::new(HashMap::new()),
@@ -136,6 +152,7 @@ pub fn run() {
             search_manga,
             find_sources,
             list_chapters,
+            get_metadata,
             start_download,
             cancel_download,
             list_devices,

@@ -14,6 +14,19 @@ pub async fn search(c: &reqwest::Client, query: &str, page: u32) -> Res<SearchPa
     parse(&v)
 }
 
+const DETAILS: &str = "query($id:Int){Media(id:$id,type:MANGA){id idMal siteUrl title{romaji english native} \
+synonyms isAdult startDate{year month day} tags{name rank isMediaSpoiler} \
+staff(perPage:10){edges{role node{name{full}}}}}}";
+
+/// Extra fields for metadata (synonyms, staff, tags, MAL id); see `metadata::parse_anilist_details`.
+pub async fn details(c: &reqwest::Client, id: u64) -> Res<Value> {
+    let v = http::post_json(c, URL, &json!({"query": DETAILS, "variables": {"id": id}}), "AniList details").await?;
+    match v["errors"][0]["message"].as_str() {
+        Some(m) => Err(format!("AniList error: {m}")),
+        None => Ok(v),
+    }
+}
+
 pub fn parse(v: &Value) -> Res<SearchPage> {
     if let Some(msg) = v["errors"][0]["message"].as_str() {
         return Err(format!("AniList error: {msg}"));
