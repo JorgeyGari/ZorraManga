@@ -141,6 +141,8 @@ pub fn to_metadata(id: u32, c: &Collection) -> Metadata {
         artists,
         publisher,
         volumes: c.field("Números en castellano").and_then(|f| digits_after(&f.1, "")).or((!c.volumes.is_empty()).then_some(c.volumes.len() as u32)),
+        // "Oriental" = read like Japanese manga (right-to-left)
+        rtl: c.field("Sentido de lectura").map(|f| norm(&f.1).starts_with("oriental")),
         cover_url: first.unwrap_or_default(),
         volume_info: c
             .volumes
@@ -283,6 +285,7 @@ mod tests {
         assert!(m.volume_info[0].cover_url.as_deref().unwrap().starts_with("https://static.listadomanga.com/"));
         assert_eq!(m.ids.listadomanga.as_deref(), Some("2689"));
         assert!(m.spanish_edition);
+        assert_eq!(m.rtl, Some(true));
     }
 
     #[test]

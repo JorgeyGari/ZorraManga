@@ -53,6 +53,8 @@ pub struct Metadata {
     pub score: Option<f32>,
     pub cover_url: String,
     pub age_rating: Option<String>,
+    /// Reading direction of the series: `Some(true)` right-to-left (manga), `Some(false)` left-to-right.
+    pub rtl: Option<bool>,
     pub ids: Ids,
     pub providers: Vec<String>,
     pub field_sources: BTreeMap<String, String>,
@@ -115,7 +117,7 @@ pub fn merge(parts: Vec<(&str, Metadata)>) -> Metadata {
             authors => "authors", artists => "artists", publisher => "publisher", genres => "genres",
             tags => "tags", demographic => "demographic", status => "status", year => "year",
             start_date => "startDate", volumes => "volumes", chapters => "chapters", score => "score",
-            cover_url => "coverUrl", age_rating => "ageRating", volume_info => "volumeInfo");
+            cover_url => "coverUrl", age_rating => "ageRating", volume_info => "volumeInfo", rtl => "rtl");
         for t in &p.alt_titles {
             if !m.alt_titles.contains(t) {
                 m.alt_titles.push(t.clone());
@@ -168,6 +170,7 @@ pub fn parse_anilist_details(v: &Value, manga: &Manga) -> Metadata {
         .chain(n["synonyms"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(String::from)))
         .collect();
     md.ids.mal = n["idMal"].as_u64();
+    md.rtl = n["countryOfOrigin"].as_str().map(|c| c == "JP"); // KR/CN comics (manhwa/manhua) read left-to-right
     if let Some(u) = n["siteUrl"].as_str() {
         md.links = vec![u.to_string()];
     }
@@ -202,7 +205,12 @@ impl MetadataProvider for AniListProvider {
     }
 }
 
+type MetaCell = std::sync::Arc<tokio::sync::OnceCell<Metadata>>;
+type MetaCache = std::sync::Mutex<std::collections::HashMap<(u64, String, bool), (std::time::Instant, MetaCell)>>;
+const CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(600);
+
 pub struct Providers {
+    cache: MetaCache,
     anilist: AniListProvider,
     listado: listado::ListadoManga,
     jikan: jikan::Jikan,
@@ -213,12 +221,31 @@ pub struct Providers {
 impl Providers {
     pub fn new(c: reqwest::Client, cache_dir: PathBuf) -> Self {
         Self {
+            cache: Default::default(),
             anilist: AniListProvider(c.clone()),
             listado: listado::ListadoManga::new(c.clone(), cache_dir.clone().join("listadomanga-index.json")),
             jikan: jikan::Jikan::new(c.clone()),
             http: c,
             cache_dir,
         }
+    }
+
+    /// Like `get`, but concurrent and repeated calls for the same series share one lookup for 10 minutes
+    /// (the details panel, source search and downloads all want the same metadata).
+    pub async fn get_cached(&self, manga: &Manga, lang: &str, prefer_listado: bool) -> Metadata {
+        let cell = {
+            let mut c = self.cache.lock().expect("metadata cache lock");
+            let key = (manga.id, lang.to_string(), prefer_listado);
+            match c.get(&key) {
+                Some((t, cell)) if t.elapsed() < CACHE_TTL => cell.clone(),
+                _ => {
+                    let cell = MetaCell::default();
+                    c.insert(key, (std::time::Instant::now(), cell.clone()));
+                    cell
+                }
+            }
+        };
+        cell.get_or_init(|| self.get(manga, lang, prefer_listado)).await.clone()
     }
 
     /// Never fails: providers that error or find no confident match are skipped.
@@ -311,6 +338,7 @@ mod tests {
         let m = al();
         assert_eq!((m.ids.anilist, m.ids.mal, m.demographic.as_deref()), (Some(30002), Some(2), Some("Seinen")));
         assert_eq!(m.start_date.as_deref(), Some("1989-08-25"));
+        assert_eq!(m.rtl, Some(true)); // JP
         assert_eq!(m.authors, ["Kentarou Miura", "Kouji Mori"]);
         assert_eq!(m.artists, ["Kentarou Miura", "Studio Gaga"]);
         assert_eq!(m.tags, ["Tragedy", "Demons"]); // spoiler, low-rank and demographic tags dropped
