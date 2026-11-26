@@ -1,4 +1,4 @@
-import { invoke, listen, mocked, openExternal } from './api.js';
+import { invoke, listen, mocked, openExternal, fallbackFeed } from './api.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -23,13 +23,33 @@ const SRC = { mangadex: 'MangaDex', bato: 'Bato', eurocomics: 'Eurocomics', suwa
 const narrow = matchMedia('(max-width: 899px)');
 
 const S = {
-  settings: null, devices: [], manga: null, results: [], query: '', page: 1, hasNext: false, seq: 0,
-  sources: null, src: -1, chapters: null, sel: new Set(), last: -1, panelOpen: false,
-  jobs: new Map(), early: new Map(), tg: null, tgBusy: false, tgMsg: '',
+  settings: null, devices: [], manga: null, results: [], query: '', page: 1, hasNext: false, seq: 0, panelOpen: false,
+  jobs: new Map(), early: new Map(), tg: null, tgBusy: false, tgMsg: '', feed: null,
 };
 const isVol = () => S.sources?.[S.src]?.source === 'eurocomics'; // Eurocomics lists whole volumes, not chapters
 const words = (vol) => (vol ? ['Volume', 'volume'] : ['Chapter', 'chapter']);
 const isTg = (e) => /^Connect Telegram/i.test(String(e));
+const FETCH_MSGS = {
+  search: ['Looking through the shelves…', 'Opening the catalogue…', 'Finding your manga…'],
+  sources: ['Asking the sources…', 'Checking Eurocomics…', 'Reading the catalogues…'],
+  chapters: ['Finding your chapters…', 'Counting the pages…', 'Opening the list…'],
+  metadata: ['Gathering details…', 'Reading the credits…', 'Checking the editions…'],
+  feed: ['Filling the shelves…', 'Picking a few favourites…', 'Opening the catalogue…'],
+};
+function fetchChip(kind, label) {
+  const msgs = FETCH_MSGS[kind];
+  const text = h('span', { class: 'fetch-text', 'aria-hidden': 'true', text: msgs[0] });
+  const el = h('span', { class: 'fetch-chip', role: 'status', 'aria-live': 'polite' },
+    h('span', { class: 'fetch-sprite', 'aria-hidden': 'true' }), text,
+    h('span', { class: 'sr-only', text: label }));
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return el;
+  let i = 0;
+  const id = setInterval(() => {
+    if (!el.isConnected) return clearInterval(id);
+    text.textContent = msgs[i = (i + 1) % msgs.length];
+  }, 1700);
+  return el;
+}
 
 /* ---------- toasts (achievement style) ---------- */
 const ICONS = {
@@ -110,7 +130,7 @@ async function search(page = 1) {
   S.query = q; S.page = page;
   const seq = ++S.seq;
   const box = $('#results');
-  if (page === 1) box.replaceChildren(h('p', { class: 'hint', text: 'Searching' }));
+  if (page === 1) box.replaceChildren(fetchChip('search', 'Searching manga'));
   try {
     const r = await invoke('search_manga', { query: q, page });
     if (seq !== S.seq) return;
@@ -123,24 +143,55 @@ async function search(page = 1) {
   }
 }
 
+// Search results and discovery rows share this one tile markup.
+function tile(m) {
+  return h('button', {
+    type: 'button', class: 'tile' + (S.manga?.id === m.id ? ' sel' : ''), 'data-id': m.id,
+    'aria-pressed': String(S.manga?.id === m.id), 'aria-label': m.title, onclick: () => selectManga(m),
+  }, h('span', { class: 'art' }, cover(m)), h('span', { class: 'name', text: m.title }));
+}
+
 function renderEmpty() {
-  $('#results').replaceChildren(
-    h('div', { class: 'empty' }, h('h2', { text: 'Search for a manga to start' }),
-      h('p', { text: 'Type a title above. Covers appear here; pick one to see its sources and chapters.' })),
-    h('div', { class: 'grid', 'aria-hidden': 'true' }, Array.from({ length: 8 }, () => h('div', { class: 'ghost-tile' }))));
+  const f = S.feed;
+  let rows;
+  if (f == null) {
+    rows = h('div', { class: 'feed' }, fetchChip('feed', 'Loading suggestions'), h('div', { class: 'feed-skel' }, [0, 1, 2, 3, 4, 5].map(() => h('div', { class: 'tile', 'aria-hidden': 'true' }, h('span', { class: 'art ghost-tile' })))));
+  } else if (typeof f === 'string') {
+    rows = h('p', { class: 'inline-err' }, 'Could not load suggestions. ', h('button', { type: 'button', class: 'link', text: 'Try again', onclick: loadFeed }));
+  } else {
+    rows = ['recent', 'popular'].map((key) => {
+      const items = f[key];
+      if (!Array.isArray(items) || !items.length) return null;
+      return h('section', { class: 'feed-row', 'aria-labelledby': `feed-${key}` },
+        h('h2', { id: `feed-${key}`, text: key === 'recent' ? 'Recently added/updated' : 'Popular' }),
+        h('ul', { class: 'feed-scroll', tabindex: '0', 'aria-label': `${key === 'recent' ? 'Recently added or updated' : 'Popular'} manga, scroll sideways` },
+          items.map((m) => h('li', {}, tile(m)))));
+    });
+  }
+  put($('#results'), h('p', { class: 'hint home-prompt', text: 'Search for a manga to start' }), rows);
+}
+
+async function loadFeed() {
+  try {
+    S.feed = await invoke('home_feed');
+  } catch (e) {
+    const msg = String(e);
+    if (/home_feed|unknown command|not found|no such command/i.test(msg)) {
+      S.feed = await fallbackFeed(); // command not in this backend yet: use seeded data
+    } else {
+      S.feed = msg;
+    }
+  }
+  if (!$('#q').value.trim()) renderEmpty();
 }
 
 function renderResults() {
   const box = $('#results');
   if (!S.results.length) {
-    return box.replaceChildren(h('div', { class: 'empty' }, h('h2', { text: `No manga found for "${S.query}"` }),
+    return put(box, h('div', { class: 'empty' }, h('h2', { text: `No manga found for "${S.query}"` }),
       h('p', { text: 'Check the spelling or try the original title.' })));
   }
-  put(box,
-    h('div', { class: 'grid' }, S.results.map((m) => h('button', {
-      type: 'button', class: 'tile' + (S.manga?.id === m.id ? ' sel' : ''), 'data-id': m.id,
-      'aria-pressed': String(S.manga?.id === m.id), 'aria-label': m.title, onclick: () => selectManga(m),
-    }, h('span', { class: 'art' }, cover(m)), h('span', { class: 'name', text: m.title })))),
+  put(box, h('div', { class: 'grid' }, S.results.map(tile)),
     S.hasNext && h('button', { type: 'button', class: 'pill more', text: 'Show more results', onclick: () => search(S.page + 1) }));
 }
 
@@ -245,7 +296,7 @@ function renderDetails() {
   if (!box) return;
   const d = S.meta;
   if (d == null) {
-    return box.replaceChildren(h('div', { class: 'skel', role: 'status' }, h('p', { class: 'hint', text: 'Loading details' }),
+    return box.replaceChildren(fetchChip('metadata', 'Gathering manga details'), h('div', { class: 'skel' },
       [92, 70, 84, 56].map((w) => h('i', { class: 'line', style: `width:${w}%` }))));
   }
   if (typeof d === 'string') return box.replaceChildren(errBox('Could not load details', d, 'The basic info above is still shown', loadMeta));
@@ -321,7 +372,7 @@ function renderSources() {
   const box = $('#sources');
   if (!box) return;
   const s = S.sources, cta = tgCta();
-  if (s == null) return put(box, h('p', { class: 'hint', text: 'Looking for sources' }), cta && h('div', { class: 'srcs' }, cta));
+  if (s == null) return put(box, fetchChip('sources', 'Asking the sources'), cta && h('div', { class: 'srcs' }, cta));
   if (!Array.isArray(s)) return put(box, errBox('Could not find sources', String(s), 'Check the Suwayomi and Bato mirror URLs in settings', loadSources), cta && h('div', { class: 'srcs' }, cta));
   if (!s.length && !cta) return put(box, h('p', { class: 'hint', text: 'No source has this manga. Check the source settings or search another title.' }));
   const per = {};
@@ -353,7 +404,7 @@ function renderChapters() {
   const c = S.chapters, vol = isVol(), [One, one] = words(vol);
   $('#h-ch').textContent = vol ? 'Volumes' : 'Chapters';
   if (S.src < 0) put(box, h('p', { class: 'hint', text: 'Pick a source to list its chapters.' }));
-  else if (c == null) put(box, h('div', { class: 'skel' }, [1, 2, 3].map(() => h('i'))));
+  else if (c == null) put(box, fetchChip('chapters', 'Finding your chapters'), h('div', { class: 'skel' }, [1, 2, 3].map(() => h('i'))));
   else if (!Array.isArray(c)) put(box, errBox(`Could not load ${one}s`, String(c), 'Pick another source or try again', () => setSource(S.src)));
   else if (!c.length) put(box, h('p', { class: 'hint', text: `This source has no ${one}s in this language. Change the language in settings or pick another source.` }));
   else {
@@ -637,6 +688,7 @@ function closeSheet() {
 }
 $('#closeSheet').addEventListener('click', closeSheet);
 $('#backdrop').addEventListener('click', closeSheet);
+$('#artCredit').addEventListener('click', (e) => { e.preventDefault(); openExternal('https://opengameart.org/content/15-pixel-art-magic-girl-idle-walk'); });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if ($('#sheet').classList.contains('open')) closeSheet();
@@ -677,8 +729,9 @@ paintTheme();
 
 /* ---------- boot ---------- */
 $('#searchForm').addEventListener('submit', (e) => { e.preventDefault(); search(1); });
+$('#q').addEventListener('input', () => { if (!$('#q').value.trim() && S.results.length) { S.results = []; S.hasNext = false; renderEmpty(); } });
 $('#demo').hidden = !mocked;
-renderEmpty(); renderPanel(); setView('search'); syncPanel();
+renderEmpty(); loadFeed(); renderPanel(); setView('search'); syncPanel();
 $('#queue').append(h('div', { class: 'empty', id: 'queue-empty' }, h('h2', { text: 'Nothing downloading yet' }),
   h('p', { text: 'Pick a manga, choose its chapters, then press Download.' })));
 listen('download-progress', onProgress);
