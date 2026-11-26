@@ -150,9 +150,17 @@ fn same_volume(a: &str, b: &str) -> bool {
     t(a) == t(b)
 }
 
-/// ComicInfo.xml for one chapter from the merged series metadata.
-pub fn build_info(m: &Metadata, ch: &Chapter, s: &Settings, rtl: bool, page_count: u32) -> String {
+/// ComicInfo.xml for one chapter (or, with `volume_source`, one whole volume) from the merged series metadata.
+/// Volume files get `<Series>, vol. N` as title (the source's file name is only a UI label) and the
+/// number of volumes as Count; chapter files keep the chapter title and the chapter count.
+pub fn build_info(m: &Metadata, ch: &Chapter, s: &Settings, rtl: bool, volume_source: bool, page_count: u32) -> String {
     let vol = ch.volume.as_deref().and_then(|v| m.volume_info.iter().find(|i| same_volume(&i.volume, v)));
+    let vol_title = format!("{}, vol. {}", m.title, ch.number.trim());
+    let (title, count) = if volume_source {
+        (Some(vol_title.as_str()), m.volumes.or((!m.volume_info.is_empty()).then_some(m.volume_info.len() as u32)))
+    } else {
+        (ch.title.as_deref(), m.chapters.or(m.volumes))
+    };
     let date = vol.and_then(|v| v.release_date.as_deref()).filter(|_| s.lang == "es").or(m.start_date.as_deref());
     let localized = (!m.title_original.is_empty() && m.title_original != m.title).then_some(m.title_original.as_str());
     let alt = m.alt_titles.iter().find(|t| t.is_ascii() && **t != m.title).map(String::as_str);
@@ -162,7 +170,7 @@ pub fn build_info(m: &Metadata, ch: &Chapter, s: &Settings, rtl: bool, page_coun
         alternate_series: alt,
         number: &ch.number,
         volume: ch.volume.as_deref(),
-        title: ch.title.as_deref(),
+        title,
         summary: &m.summary,
         writers: &m.authors,
         pencillers: &m.artists,
@@ -175,7 +183,7 @@ pub fn build_info(m: &Metadata, ch: &Chapter, s: &Settings, rtl: bool, page_coun
         web: &m.links,
         rtl,
         age_rating: m.age_rating.as_deref(),
-        count: m.chapters.or(m.volumes),
+        count,
         community_rating: m.score.map(|v| v / 2.0),
         gtin: vol.and_then(|v| v.isbn.as_deref()),
         page_count,
@@ -290,7 +298,7 @@ async fn one_chapter(
         pages.extend(cover.map(<[u8]>::to_vec));
     }
     ev(&ch.id, "packing", total, total, None, None);
-    let xml = build_info(&job.meta, ch, s, job.rtl(), pages.len() as u32);
+    let xml = build_info(&job.meta, ch, s, job.rtl(), false, pages.len() as u32);
     let path = dir.join(chapter_file_name(&job.meta.title, ch));
     std::fs::create_dir_all(dir).map_err(|e| format!("Cannot create {}: {e}", dir.display()))?;
     let p = path.clone();
@@ -356,7 +364,7 @@ async fn one_volume(job: &Job, source: &dyn Source, ch: &Chapter, dir: &Path, em
         n += 1;
         send("packing", n, total, "pages", None);
     }
-    let xml = build_info(&job.meta, ch, &job.settings, job.rtl(), cbz.pages());
+    let xml = build_info(&job.meta, ch, &job.settings, job.rtl(), true, cbz.pages());
     cbz.finish(&xml)?;
     Ok(Some(path.to_string_lossy().into_owned()))
 }
@@ -383,12 +391,34 @@ mod tests {
         let mut m = Metadata { title: "Berserk".into(), title_original: "ベルセルク".into(), publisher: Some("Panini Manga".into()), authors: vec!["Kentaro Miura".into()], chapters: Some(377), score: Some(9.0), start_date: Some("1989-08-25".into()), links: vec!["https://anilist.co/manga/30002".into()], ..Default::default() };
         m.volume_info = vec![VolumeInfo { volume: "1".into(), isbn: Some("9788491670001".into()), release_date: Some("2017-06".into()), cover_url: None }];
         let s = crate::settings::defaults(Path::new("/tmp"));
-        let x = build_info(&m, &ch("5", Some("01")), &Settings { lang: "es".into(), ..s.clone() }, true, 10);
+        let x = build_info(&m, &ch("5", Some("01")), &Settings { lang: "es".into(), ..s.clone() }, true, false, 10);
         for want in ["<Series>Berserk</Series>", "<LocalizedSeries>ベルセルク</LocalizedSeries>", "<Publisher>Panini Manga</Publisher>", "<Year>2017</Year>", "<Month>6</Month>", "<GTIN>9788491670001</GTIN>", "<Count>377</Count>", "<CommunityRating>4.50</CommunityRating>", "<PageCount>10</PageCount>", "<Volume>01</Volume>"] {
             assert!(x.contains(want), "missing {want}\n{x}");
         }
-        let en = build_info(&m, &ch("5", Some("1")), &s, false, 1);
+        let en = build_info(&m, &ch("5", Some("1")), &s, false, false, 1);
         assert!(en.contains("<Year>1989</Year>") && en.contains("<Day>25</Day>"));
+    }
+
+    #[test]
+    fn volume_info_title_and_count() {
+        use crate::metadata::{Metadata, VolumeInfo};
+        let vi = |n: &str| VolumeInfo { volume: n.into(), ..Default::default() };
+        let mut m = Metadata { title: "Hayate".into(), chapters: Some(570), ..Default::default() };
+        let mut c = ch("1", Some("1"));
+        c.title = Some("HAYATE 01.cbz (88 MB)".into());
+        let s = crate::settings::defaults(Path::new("/tmp"));
+        // unknown volume count: Count omitted, never the chapter count
+        let x = build_info(&m, &c, &s, true, true, 10);
+        assert!(x.contains("<Title>Hayate, vol. 1</Title>") && !x.contains("<Count>") && !x.contains("88 MB") && !x.contains(".cbz"), "{x}");
+        assert!(x.contains("<Number>1</Number>") && x.contains("<Volume>1</Volume>"));
+        // volumeInfo length, then explicit volumes
+        m.volume_info = vec![vi("1"), vi("2"), vi("3")];
+        assert!(build_info(&m, &c, &s, true, true, 1).contains("<Count>3</Count>"));
+        m.volumes = Some(22);
+        assert!(build_info(&m, &c, &s, true, true, 1).contains("<Count>22</Count>"));
+        // chapter sources unchanged
+        let x = build_info(&m, &c, &s, true, false, 1);
+        assert!(x.contains("<Count>570</Count>") && x.contains("<Title>HAYATE 01.cbz (88 MB)</Title>"));
     }
 
     #[test]
