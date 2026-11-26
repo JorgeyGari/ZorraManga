@@ -136,14 +136,19 @@ function volumes(sourceId, count, series) {
 
 function sourcesFor(m) {
   const n = m.chapters;
-  const out = [{ source: 'mangadex', sourceId: `md-${m.id}`, title: m.title, lang: 'en', chapterCount: n, url: `https://mangadex.org/title/${m.id}` }];
+  // MangaDex often does not know the count: every fifth manga answers with chapterCount null
+  const out = [{ source: 'mangadex', sourceId: `md-${m.id}`, title: m.title, lang: 'en', chapterCount: m.id % 5 === 0 ? null : n, url: `https://mangadex.org/title/${m.id}` }];
   if (m.id % 3 !== 0) out.push({ source: 'bato', sourceId: `bt-${m.id}`, title: m.title, lang: 'en', chapterCount: Math.max(1, n - 3), url: `https://bato.to/series/${m.id}` });
   if (tgReady() && (m.id % 2 === 0 || m.title.startsWith('Hayate'))) {
     const hayate = m.title.startsWith('Hayate');
     out.push({ source: 'eurocomics', sourceId: `ec-${m.id}`, title: hayate ? 'Hayate, el mayordomo de combate' : m.title, lang: 'es', chapterCount: Math.min(m.volumes, 12), url: null });
     if (hayate) out.push({ source: 'eurocomics', sourceId: `ec2-${m.id}`, title: 'Hayate (edicion Panini)', lang: 'es', chapterCount: 4, url: null });
   }
-  if (m.id % 4 === 1) out.push({ source: 'suwayomi', sourceId: `sw-${m.id}`, title: m.title, lang: 'en', chapterCount: Math.max(1, n - 1), url: `http://localhost:4567/manga/${m.id}` });
+  if (m.id % 4 === 1) { // Suwayomi: one match per language, different counts, one without a count
+    out.push({ source: 'suwayomi', sourceId: `sw-${m.id}-en`, title: m.title, lang: 'en', chapterCount: Math.max(1, n - 1), url: `http://localhost:4567/manga/${m.id}` });
+    out.push({ source: 'suwayomi', sourceId: `sw-${m.id}-es`, title: m.title, lang: 'es', chapterCount: Math.max(1, n - 12), url: `http://localhost:4567/manga/${m.id}` });
+    out.push({ source: 'suwayomi', sourceId: `sw-${m.id}-pt-br`, title: m.title, lang: 'pt-br', chapterCount: null, url: `http://localhost:4567/manga/${m.id}` });
+  }
   out.forEach((s) => sourceCount.set(s.sourceId, s.chapterCount));
   return out;
 }

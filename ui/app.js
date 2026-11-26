@@ -13,7 +13,9 @@ const h = (tag, attrs = {}, ...kids) => {
   e.append(...kids.flat().filter((x) => x != null && x !== false));
   return e;
 };
-const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+// "12 chapters"; empty string when the count is unknown (null, undefined, not a number), so nothing ever prints "null".
+const plural = (n, w) => (n == null || n === '' || Number.isNaN(Number(n)) ? '' : `${n} ${w}${Number(n) === 1 ? '' : 's'}`);
+const lbl = (One, c) => (c?.number == null || c.number === '' ? One : `${One} ${c.number}`);
 // replaceChildren would print "false"/"null"; drop them.
 const put = (el, ...kids) => el.replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
 const nice = (s) => (s ? s[0].toUpperCase() + s.slice(1).toLowerCase().replaceAll('_', ' ') : '');
@@ -298,7 +300,7 @@ function renderDetails() {
   const rows = [
     ['Authors', 'authors', d.authors], ['Artists', 'artists', d.artists], ['Publisher', 'publisher', d.publisher],
     ['Status', 'status', nice(d.status)], ['Year', d.startDate ? 'startDate' : 'year', d.startDate ? fmtDate(d.startDate) : d.year],
-    ['Volumes', 'volumes', d.volumes], ['Chapters', 'chapters', d.chapters], ['Score', 'score', d.score != null ? `${Number(d.score).toFixed(1)} out of 10` : null],
+    ['Volumes', 'volumes', d.volumes || null], ['Chapters', 'chapters', d.chapters || null], ['Score', 'score', d.score != null ? `${Number(d.score).toFixed(1)} out of 10` : null],
     ['Demographic', 'demographic', nice(d.demographic)], ['Age rating', 'ageRating', d.ageRating],
     ['Reading direction', 'rtl', d.rtl == null ? null : d.rtl ? 'Right to left' : 'Left to right'],
   ].filter(([, , v]) => v != null && v !== '' && !(Array.isArray(v) && !v.length)).flatMap(([label, f, v]) => [
@@ -369,12 +371,53 @@ function renderSources() {
   if (s == null) return put(box, fetchChip('sources', 'Asking the sources'), cta && h('div', { class: 'srcs' }, cta));
   if (!Array.isArray(s)) return put(box, errBox('Could not find sources', String(s), 'Check the Suwayomi and Bato mirror URLs in settings', loadSources), cta && h('div', { class: 'srcs' }, cta));
   if (!s.length && !cta) return put(box, h('p', { class: 'hint', text: 'No source has this manga. Check the source settings or search another title.' }));
-  const per = {};
-  s.forEach((x) => { per[x.source] = (per[x.source] || 0) + 1; });
-  put(box, !s.length && h('p', { class: 'hint', text: 'No other source has this manga.' }), h('div', { class: 'srcs' }, s.map((x, i) => h('button', {
-    type: 'button', class: 'src', 'aria-pressed': String(i === S.src), title: x.title, onclick: () => setSource(i),
-  }, h('b', { text: SRC[x.source] || x.source }),
-  h('small', { text: `${per[x.source] > 1 ? x.title + ', ' : ''}${langName(x.lang)}, ${plural(x.chapterCount, x.source === 'eurocomics' ? 'volume' : 'chapter')}` }))), cta));
+  const per = {}; // single-language tabs of one source (several Eurocomics series) are told apart by title
+  const tabs = sourceTabs(s);
+  tabs.forEach((t) => { per[t.src] = (per[t.src] || 0) + 1; });
+  put(box, !s.length && h('p', { class: 'hint', text: 'No other source has this manga.' }),
+    h('div', { class: 'srcs' }, tabs.map((t) => (t.multi ? multiTab(t) : singleTab(t, per[t.src] > 1))), cta));
+}
+
+// One tab per source; a source that answered in several languages gets a single tab with a language chooser.
+function sourceTabs(s) {
+  const bySrc = new Map();
+  s.forEach((x, i) => { if (!bySrc.has(x.source)) bySrc.set(x.source, []); bySrc.get(x.source).push(i); });
+  const tabs = [];
+  for (const [src, idxs] of bySrc) {
+    if (new Set(idxs.map((i) => s[i].lang || '')).size > 1) tabs.push({ src, idxs, multi: true });
+    else idxs.forEach((i) => tabs.push({ src, idxs: [i], multi: false }));
+  }
+  return tabs;
+}
+const unitOf = (x) => (x.source === 'eurocomics' ? 'volume' : 'chapter');
+// language first, then the count only when the source knows it
+const srcInfo = (x, title) => [title && x.title, x.lang ? langName(x.lang) : null, plural(x.chapterCount, unitOf(x))].filter(Boolean).join(', ') || 'Chapters unknown';
+const baseLang = (l) => String(l || '').toLowerCase().split('-')[0];
+
+// remembered choice, then the settings language, then English, then the first one
+function defaultLangIndex(src, idxs) {
+  const s = S.sources, want = baseLang(S.settings?.lang);
+  const saved = localStorage.getItem(`srcLang:${src}`);
+  const find = (f) => idxs.find((i) => f(s[i].lang || ''));
+  return find((l) => l === saved) ?? find((l) => baseLang(l) === want) ?? find((l) => baseLang(l) === 'en') ?? idxs[0];
+}
+
+function singleTab(t, withTitle) {
+  const i = t.idxs[0], x = S.sources[i];
+  return h('button', { type: 'button', class: 'src', 'aria-pressed': String(i === S.src), title: x.title, onclick: () => setSource(i) },
+    h('b', { text: SRC[x.source] || x.source }), h('small', { text: srcInfo(x, withTitle) }));
+}
+
+function multiTab(t) {
+  const s = S.sources, name = SRC[t.src] || t.src, on = t.idxs.includes(S.src);
+  const shown = on ? S.src : defaultLangIndex(t.src, t.idxs);
+  const pick = (i) => { localStorage.setItem(`srcLang:${t.src}`, s[i].lang || ''); setSource(i); };
+  return h('div', { class: 'src multi' + (on ? ' on' : '') },
+    h('button', { type: 'button', class: 'tabmain', 'aria-pressed': String(on), onclick: () => pick(shown) },
+      h('b', { text: name }), h('small', { text: srcInfo(s[shown]) })),
+    h('div', { class: 'langs', role: 'group', 'aria-label': `${name} language` }, t.idxs.map((i) => h('button', {
+      type: 'button', class: 'lang', 'aria-pressed': String(i === S.src), title: s[i].title, onclick: () => pick(i),
+    }, s[i].lang ? langName(s[i].lang) : 'Unknown language'))));
 }
 
 async function setSource(i) {
@@ -396,7 +439,8 @@ function renderChapters() {
   const box = $('#chapters');
   if (!box) return;
   const c = S.chapters, vol = isVol(), [One, one] = words(vol);
-  $('#h-ch').textContent = vol ? 'Volumes' : 'Chapters';
+  const curLang = S.sources?.[S.src]?.lang;
+  $('#h-ch').textContent = vol ? 'Volumes' : curLang ? `Chapters in ${langName(curLang)}` : 'Chapters';
   if (S.src < 0) put(box, h('p', { class: 'hint', text: 'Pick a source to list its chapters.' }));
   else if (c == null) put(box, fetchChip('chapters', 'Finding your chapters'), h('div', { class: 'skel' }, [1, 2, 3].map(() => h('i'))));
   else if (!Array.isArray(c)) put(box, errBox(`Could not load ${one}s`, String(c), 'Pick another source or try again', () => setSource(S.src)));
@@ -408,7 +452,7 @@ function renderChapters() {
         h('button', { type: 'button', class: 'pill small', text: 'Select all', onclick: () => { c.forEach((x) => S.sel.add(x.id)); syncChapters(); } }),
         h('button', { type: 'button', class: 'pill small ghost', text: 'Clear', onclick: () => { S.sel.clear(); syncChapters(); } })),
       h('ul', { class: 'chaps' }, c.map((x, i) => {
-        const cb = h('input', { type: 'checkbox', 'aria-label': `${One} ${x.number}${x.title ? ', ' + x.title : ''}` });
+        const cb = h('input', { type: 'checkbox', 'aria-label': `${lbl(One, x)}${x.title ? ', ' + x.title : ''}` });
         cb.checked = S.sel.has(x.id);
         cb.addEventListener('click', (e) => {
           const [a, b] = e.shiftKey && S.last >= 0 ? [Math.min(S.last, i), Math.max(S.last, i)] : [i, i];
@@ -416,7 +460,7 @@ function renderChapters() {
           S.last = i; syncChapters();
         });
         return h('li', { class: 'chap', 'data-id': x.id, onclick: (e) => { if (e.target !== cb) cb.click(); } }, cb, h('span', { class: 'box' }),
-          h('span', { class: 't' }, h('b', { text: `${One} ${x.number}` }), x.title && h('span', { text: x.title, title: x.title })),
+          h('span', { class: 't' }, h('b', { text: lbl(One, x) }), x.title && h('span', { text: x.title, title: x.title })),
           x.pages != null && h('span', { class: 'p', text: plural(x.pages, 'page') }));
       })));
   }
@@ -440,8 +484,8 @@ function syncChapters() {
 
 function rangeText(chs, vol) {
   const [One] = words(vol);
-  if (chs.length === 1) return `${One} ${chs[0].number}`;
-  return `${One}s ${chs[0].number} to ${chs.at(-1).number}`;
+  if (chs.length === 1) return lbl(One, chs[0]);
+  return `${One}s ${chs[0].number ?? '?'} to ${chs.at(-1).number ?? '?'}`;
 }
 
 async function download() {
@@ -474,9 +518,9 @@ function addJob(id, manga, chs, vol) {
   } });
   const list = h('ul', { class: 'rows', 'aria-label': `${One}s of ${manga.title}` });
   for (const c of chs) {
-    const label = `${One} ${c.number}${vol && c.title ? ', ' + c.title : ''}`;
+    const label = `${lbl(One, c)}${vol && c.title ? ', ' + c.title : ''}`;
     const row = h('li', { class: 'row queued' },
-      h('div', { class: 'nm' }, h('b', { text: `${One} ${c.number}` }), vol && c.title && h('span', { text: c.title, title: c.title })),
+      h('div', { class: 'nm' }, h('b', { text: lbl(One, c) }), vol && c.title && h('span', { text: c.title, title: c.title })),
       h('span', { class: 'st', text: STATE_TXT.queued }),
       h('div', { class: 'bar', role: 'progressbar', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' },
         h('span', { class: 'fill' }), h('span', { class: 'blob' })));

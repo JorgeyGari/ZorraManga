@@ -150,6 +150,17 @@ button { cursor: pointer; }
 .src.dim .pill { margin-top: 6px; }
 .src[aria-pressed="true"] { background: var(--butter); color: var(--ink); }
 .src[aria-pressed="true"] small { color: #4A3F18; }
+.src.multi { gap: 8px; }
+.src.multi.on { background: var(--butter); color: var(--ink); }
+.src.multi.on small { color: #4A3F18; }
+.tabmain { all: unset; display: grid; cursor: pointer; border-radius: 12px; }
+.tabmain:focus-visible, .lang:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.langs { display: flex; flex-wrap: wrap; gap: 6px; }
+.lang { border: 0; border-radius: 999px; padding: 3px 11px; font-size: 12px; font-weight: 700; background: transparent; color: var(--text); box-shadow: inset 0 0 0 2px var(--line); transition: transform .5s var(--spring); }
+.lang:active { transform: scale(.92); transition-duration: .06s; }
+.lang[aria-pressed="true"] { background: var(--aqua); color: var(--ink); box-shadow: none; }
+.src.multi.on .lang { color: var(--ink); box-shadow: inset 0 0 0 2px rgba(38, 52, 63, .35); }
+.src.multi.on .lang[aria-pressed="true"] { background: var(--ink); color: #fff; box-shadow: none; }
 
 .tools { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
 .tools .count { flex: 1 1 100%; color: var(--muted); font-size: 13px; }
