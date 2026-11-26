@@ -105,8 +105,16 @@ struct TempDir(PathBuf);
 
 impl TempDir {
     fn create(root: &Path, name: &str) -> Res<Self> {
-        let p = root.join(".manga-tui-tmp").join(name);
-        let _ = std::fs::remove_dir_all(&p); // stale leftovers of a crashed run
+        let base = root.join(".manga-tui-tmp");
+        // A killed or crashed run never runs Drop: sweep scratch folders untouched for a day.
+        for e in std::fs::read_dir(&base).into_iter().flatten().flatten() {
+            let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d > std::time::Duration::from_secs(86400));
+            if old {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+        let p = base.join(name);
+        let _ = std::fs::remove_dir_all(&p); // same-name leftovers
         std::fs::create_dir_all(&p).map_err(|e| format!("Cannot create {}: {e}", p.display()))?;
         Ok(Self(p))
     }
