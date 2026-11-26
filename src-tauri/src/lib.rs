@@ -79,10 +79,11 @@ fn candidate_titles_from(titles: Vec<String>) -> Vec<String> {
     titles.into_iter().filter(|t| t.chars().all(|c| (c as u32) < 0x250)).take(8).collect()
 }
 
-/// Per-source time budget: a slow source must not delay the others.
+/// Per-source time budget: a slow source must not delay the others. Suwayomi searches several of its
+/// sources internally (4 s each, 5 s in total) and returns whatever finished.
 fn source_timeout(id: &str) -> std::time::Duration {
     std::time::Duration::from_secs(match id {
-        "eurocomics" => 6,
+        "eurocomics" | "suwayomi" => 6,
         _ => 4,
     })
 }
@@ -95,8 +96,8 @@ async fn find_sources_inner(st: &AppState, manga: Manga) -> Res<Vec<SourceMatch>
         let (basic, manga, s, st) = (&basic, &manga, &s, st);
         async move {
             let run = async {
-                // Telegram matches Spanish file names: AniList synonyms come from the one shared details request.
-                let titles = if x.id() == "eurocomics" { candidate_titles_from(st.metadata.titles_for_sources(manga).await) } else { basic.clone() };
+                // Telegram files and Suwayomi sources use local/romaji names: AniList synonyms come from the one shared details request.
+                let titles = if matches!(x.id(), "eurocomics" | "suwayomi") { candidate_titles_from(st.metadata.titles_for_sources(manga).await) } else { basic.clone() };
                 x.search(&titles, &s.lang).await
             };
             tokio::time::timeout(source_timeout(x.id()), run).await.unwrap_or_else(|_| Err(format!("{} took too long and was skipped", x.id())))

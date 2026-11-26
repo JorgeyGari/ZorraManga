@@ -57,7 +57,7 @@ Edited in the app (gear icon), stored as `settings.json` in the app config dir.
 - **MangaDex**: official REST API, `Retry-After` honoured on 429.
 - **Bato**: GraphQL at `<batoUrl>/ap2/`. The bato.to domains are currently shut down; set a live mirror in `batoUrl`. Unverified.
 - **Eurocomics**: Spanish manga/comic *volumes* from the Telegram channel `Eurocomicsss` through your own Telegram account (see below).
-- **Suwayomi**: set `suwayomiUrl` (e.g. `http://localhost:4567`) to reuse Tachiyomi extensions through Suwayomi-Server. Unverified.
+- **Suwayomi**: set `suwayomiUrl` (e.g. `http://localhost:4567`) to reuse Tachiyomi extensions through Suwayomi-Server (checked against a live server). Suwayomi lists one source per extension *and language*, so `find_sources` returns one match per source with chapters in your language, its regional variants (`es-419`), English and multi-language (`all`) sources: `{ title: "MangaDex via Suwayomi", lang: "es", chapterCount: 12 }`. At most 8 sources, 4 at a time, 4 s each (5 s in total). A source that knows the series but has no chapters in its language is skipped. `list_chapters` uses the match's language and drops chapters clearly tagged with another language (`[EN]`, `(Spanish)` in the title or scanlator).
 
 ## Eurocomics (Telegram)
 
