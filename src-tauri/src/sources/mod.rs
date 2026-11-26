@@ -1,41 +1,49 @@
 mod bato;
-mod eurocomics;
+pub mod eurocomics;
 mod mangadex;
 mod suwayomi;
 
 use crate::model::{Chapter, Res, Settings, SourceMatch};
 use async_trait::async_trait;
 use std::cmp::Ordering;
+use std::path::Path;
+use std::sync::atomic::AtomicBool;
 
 #[async_trait]
 pub trait Source: Send + Sync {
     fn id(&self) -> &'static str;
-    async fn search(&self, title: &str, lang: &str) -> Res<Vec<SourceMatch>>;
+    /// `titles[0]` is the main title; the rest are alternates (Spanish, romaji, synonyms).
+    async fn search(&self, titles: &[String], lang: &str) -> Res<Vec<SourceMatch>>;
     /// Chapters in any order; callers sort with `sort_chapters`.
     async fn chapters(&self, source_id: &str, lang: &str) -> Res<Vec<Chapter>>;
     /// Absolute image URLs in reading order.
     async fn pages(&self, chapter_id: &str) -> Res<Vec<String>>;
+    /// Chapters are whole volumes delivered as one archive file (see `fetch_archive`) instead of page URLs.
+    fn volume_based(&self) -> bool {
+        false
+    }
+    /// Downloads the archive of a volume to `dest`, resuming a partial file. `Ok(false)` = cancelled.
+    async fn fetch_archive(&self, _chapter_id: &str, _dest: &Path, _progress: &(dyn Fn(u64, u64) + Send + Sync), _cancel: &AtomicBool) -> Res<bool> {
+        Err("This source does not deliver archives.".into())
+    }
 }
 
 /// Sources that are configured. Eurocomics and Suwayomi need a URL in settings.
-pub fn all(c: &reqwest::Client, s: &Settings) -> Vec<Box<dyn Source>> {
+pub fn all(c: &reqwest::Client, s: &Settings, euro: &eurocomics::Eurocomics) -> Vec<Box<dyn Source>> {
     let url = |o: &Option<String>| o.as_deref().map(str::trim).filter(|u| !u.is_empty()).map(|u| u.trim_end_matches('/').to_string());
     let mut v: Vec<Box<dyn Source>> = vec![
         Box::new(mangadex::MangaDex::new(c.clone())),
         Box::new(bato::Bato::new(c.clone(), url(&s.bato_url))),
+        Box::new(euro.clone()),
     ];
-    if let Some(u) = url(&s.eurocomics_url) {
-        v.push(Box::new(eurocomics::Eurocomics::new(c.clone(), u)));
-    }
     if let Some(u) = url(&s.suwayomi_url) {
         v.push(Box::new(suwayomi::Suwayomi::new(c.clone(), u)));
     }
     v
 }
 
-pub fn get(c: &reqwest::Client, s: &Settings, id: &str) -> Res<Box<dyn Source>> {
-    all(c, s).into_iter().find(|x| x.id() == id).ok_or_else(|| match id {
-        "eurocomics" => "Eurocomics is not configured: set its base URL in Settings.".into(),
+pub fn get(c: &reqwest::Client, s: &Settings, euro: &eurocomics::Eurocomics, id: &str) -> Res<Box<dyn Source>> {
+    all(c, s, euro).into_iter().find(|x| x.id() == id).ok_or_else(|| match id {
         "suwayomi" => "Suwayomi is not configured: set the server URL in Settings.".into(),
         _ => format!("Unknown source '{id}'."),
     })

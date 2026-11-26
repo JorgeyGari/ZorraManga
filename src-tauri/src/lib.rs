@@ -1,4 +1,5 @@
 mod anilist;
+mod archive;
 mod comicinfo;
 mod download;
 mod http;
@@ -7,6 +8,7 @@ mod metadata;
 mod model;
 mod settings;
 mod sources;
+mod telegram;
 
 use futures_util::future::join_all;
 use model::{Chapter, Manga, Res, SearchPage, Settings, SourceMatch};
@@ -20,6 +22,8 @@ use tauri_plugin_dialog::DialogExt;
 struct AppState {
     http: reqwest::Client,
     metadata: metadata::Providers,
+    tg: Arc<telegram::Telegram>,
+    eurocomics: sources::eurocomics::Eurocomics,
     settings: RwLock<Settings>,
     settings_path: PathBuf,
     jobs: Mutex<HashMap<String, Arc<AtomicBool>>>,
@@ -40,11 +44,46 @@ async fn search_manga(state: State<'_, AppState>, query: String, page: u32) -> R
     anilist::search(&state.http, query.trim(), page).await
 }
 
+/// Distinct candidate titles: merged (Spanish when matched) title first, then AniList titles and synonyms.
+fn candidate_titles(manga: &Manga, meta: Option<&metadata::Metadata>) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    let mut push = |t: &str| {
+        let k = metadata::fuzzy::norm(t);
+        if !k.is_empty() && !v.iter().any(|x| metadata::fuzzy::norm(x) == k) {
+            v.push(t.trim().to_string());
+        }
+    };
+    if let Some(m) = meta {
+        push(&m.title);
+    }
+    push(&manga.title);
+    if let Some(m) = meta {
+        push(&m.title_original);
+        // Latin-script synonyms only: file names are Latin
+        m.alt_titles.iter().filter(|t| t.chars().all(|c| (c as u32) < 0x250)).take(6).for_each(|t| push(t));
+    }
+    v
+}
+
 #[tauri::command]
 async fn find_sources(state: State<'_, AppState>, manga: Manga) -> Res<Vec<SourceMatch>> {
     let s = state.settings();
-    let srcs = sources::all(&state.http, &s);
-    let results = join_all(srcs.iter().map(|x| x.search(&manga.title, &s.lang))).await;
+    let srcs = sources::all(&state.http, &s, &state.eurocomics);
+    let basic = candidate_titles(&manga, None);
+    let results = join_all(srcs.iter().map(|x| {
+        let (basic, manga, s, st) = (&basic, &manga, &s, &state);
+        async move {
+            // Eurocomics matches Spanish file names: wait (bounded) for the merged Spanish title and synonyms.
+            let titles = if x.id() == "eurocomics" {
+                let meta = tokio::time::timeout(std::time::Duration::from_secs(30), st.metadata.get_cached(manga, &s.lang, s.prefer_listado_manga)).await.ok();
+                candidate_titles(manga, meta.as_ref())
+            } else {
+                basic.clone()
+            };
+            x.search(&titles, &s.lang).await
+        }
+    }))
+    .await;
     let (mut out, mut errs) = (Vec::new(), Vec::new());
     for r in results {
         match r {
@@ -61,7 +100,7 @@ async fn find_sources(state: State<'_, AppState>, manga: Manga) -> Res<Vec<Sourc
 #[tauri::command]
 async fn list_chapters(state: State<'_, AppState>, source: String, source_id: String, lang: Option<String>) -> Res<Vec<Chapter>> {
     let s = state.settings();
-    let src = sources::get(&state.http, &s, &source)?;
+    let src = sources::get(&state.http, &s, &state.eurocomics, &source)?;
     let mut v = src.chapters(&source_id, lang.as_deref().unwrap_or(&s.lang)).await?;
     sources::sort_chapters(&mut v);
     Ok(v)
@@ -70,7 +109,7 @@ async fn list_chapters(state: State<'_, AppState>, source: String, source_id: St
 #[tauri::command]
 async fn get_metadata(state: State<'_, AppState>, manga: Manga, lang: Option<String>) -> Res<metadata::Metadata> {
     let s = state.settings();
-    Ok(state.metadata.get(&manga, lang.as_deref().unwrap_or(&s.lang), s.prefer_listado_manga).await)
+    Ok(state.metadata.get_cached(&manga, lang.as_deref().unwrap_or(&s.lang), s.prefer_listado_manga).await)
 }
 
 #[tauri::command]
@@ -79,7 +118,7 @@ async fn start_download(app: tauri::AppHandle, state: State<'_, AppState>, manga
     if settings.output_dir.trim().is_empty() {
         return Err("Set an output folder in Settings before downloading.".into());
     }
-    let src = sources::get(&state.http, &settings, &source)?;
+    let src = sources::get(&state.http, &settings, &state.eurocomics, &source)?;
     let id = format!("job-{}", state.seq.fetch_add(1, Ordering::Relaxed) + 1);
     let cancel = Arc::new(AtomicBool::new(false));
     state.jobs.lock().expect("jobs lock").insert(id.clone(), cancel.clone());
@@ -90,7 +129,7 @@ async fn start_download(app: tauri::AppHandle, state: State<'_, AppState>, manga
         }
     };
     for c in &chapter_ids {
-        emit(model::Progress { job_id: id.clone(), chapter_id: c.clone(), state: "queued", done: 0, total: 0, path: None, error: None });
+        emit(model::Progress::new(&id, c, "queued"));
     }
     let http = state.http.clone();
     let done_id = id.clone();
@@ -98,7 +137,7 @@ async fn start_download(app: tauri::AppHandle, state: State<'_, AppState>, manga
     tauri::async_runtime::spawn(async move {
         // Once per job; slow or failing providers degrade to the AniList search data.
         let st = app.state::<AppState>();
-        let meta = tokio::time::timeout(std::time::Duration::from_secs(90), st.metadata.get(&manga, &settings.lang, settings.prefer_listado_manga))
+        let meta = tokio::time::timeout(std::time::Duration::from_secs(90), st.metadata.get_cached(&manga, &settings.lang, settings.prefer_listado_manga))
             .await
             .unwrap_or_else(|_| metadata::from_manga(&manga));
         let job = download::Job { id: job_id, meta, source_id, chapter_ids, settings, cancel };
@@ -113,6 +152,42 @@ fn cancel_download(state: State<'_, AppState>, job_id: String) {
     if let Some(f) = state.jobs.lock().expect("jobs lock").get(&job_id) {
         f.store(true, Ordering::Relaxed);
     }
+}
+
+#[tauri::command]
+async fn tg_status(state: State<'_, AppState>) -> Result<telegram::TgStatus, String> {
+    Ok(state.tg.status().await)
+}
+
+#[tauri::command]
+async fn tg_set_credentials(state: State<'_, AppState>, api_id: i32, api_hash: String) -> Res<()> {
+    state.tg.set_credentials(api_id, api_hash.clone()).await?;
+    let mut s = state.settings();
+    s.telegram_api_id = Some(api_id);
+    s.telegram_api_hash = Some(api_hash.trim().to_lowercase());
+    settings::save(&state.settings_path, &s)?;
+    *state.settings.write().expect("settings lock") = s;
+    Ok(())
+}
+
+#[tauri::command]
+async fn tg_send_code(state: State<'_, AppState>, phone: String) -> Res<()> {
+    state.tg.send_code(phone).await
+}
+
+#[tauri::command]
+async fn tg_submit_code(state: State<'_, AppState>, code: String) -> Res<()> {
+    state.tg.submit_code(code).await
+}
+
+#[tauri::command]
+async fn tg_submit_password(state: State<'_, AppState>, password: String) -> Res<()> {
+    state.tg.submit_password(password).await
+}
+
+#[tauri::command]
+async fn tg_logout(state: State<'_, AppState>) -> Res<()> {
+    state.tg.logout().await
 }
 
 /// Native folder picker for the output directory; `None` when cancelled.
@@ -133,7 +208,17 @@ fn get_settings(state: State<'_, AppState>) -> Settings {
 }
 
 #[tauri::command]
-fn set_settings(state: State<'_, AppState>, settings: Settings) -> Res<()> {
+async fn set_settings(state: State<'_, AppState>, mut settings: Settings) -> Res<()> {
+    {
+        // Telegram credentials are only changed through `tg_set_credentials`; a settings form must not wipe them.
+        let old = state.settings();
+        settings.telegram_api_id = old.telegram_api_id;
+        settings.telegram_api_hash = old.telegram_api_hash;
+    }
+    if settings.telegram_channel.trim().is_empty() {
+        settings.telegram_channel = model::default_channel();
+    }
+    state.tg.set_channel_name(settings.telegram_channel.clone()).await;
     settings::save(&state.settings_path, &settings)?;
     *state.settings.write().expect("settings lock") = settings;
     Ok(())
@@ -148,9 +233,14 @@ pub fn run() {
             let path = app.path().app_config_dir()?.join("settings.json");
             let s = settings::load(&path, settings::defaults(&dl));
             let client = http::client();
+            let config_dir = app.path().app_config_dir()?;
+            let creds = s.telegram_api_id.zip(s.telegram_api_hash.clone());
+            let tg = Arc::new(telegram::Telegram::new(config_dir, creds, s.telegram_channel.clone()));
             app.manage(AppState {
                 metadata: metadata::Providers::new(client.clone(), app.path().app_cache_dir()?),
                 http: client,
+                eurocomics: sources::eurocomics::Eurocomics::new(tg.clone()),
+                tg,
                 settings: RwLock::new(s),
                 settings_path: path,
                 jobs: Mutex::new(HashMap::new()),
@@ -167,6 +257,12 @@ pub fn run() {
             cancel_download,
             list_devices,
             pick_folder,
+            tg_status,
+            tg_set_credentials,
+            tg_send_code,
+            tg_submit_code,
+            tg_submit_password,
+            tg_logout,
             get_settings,
             set_settings
         ])
@@ -185,9 +281,9 @@ mod live {
         let c = http::client();
         let p = anilist::search(&c, "berserk", 1).await.unwrap();
         assert!(p.items.iter().any(|m| m.title.to_lowercase().contains("berserk")));
-        let md = sources::all(&c, &settings::defaults(std::path::Path::new("/tmp")));
+        let md = sources::all(&c, &settings::defaults(std::path::Path::new("/tmp")), &sources::eurocomics::Eurocomics::new(Arc::new(telegram::Telegram::new(std::env::temp_dir(), None, String::new()))));
         let md = md.iter().find(|s| s.id() == "mangadex").unwrap();
-        let hits = md.search("Berserk", "en").await.unwrap();
+        let hits = md.search(&["Berserk".to_string()], "en").await.unwrap();
         assert!(!hits.is_empty());
         let mut ch = md.chapters(&hits[0].source_id, "en").await.unwrap();
         sources::sort_chapters(&mut ch);

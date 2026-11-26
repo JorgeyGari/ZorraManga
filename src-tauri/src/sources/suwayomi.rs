@@ -38,7 +38,8 @@ impl Source for Suwayomi {
         "suwayomi"
     }
 
-    async fn search(&self, title: &str, lang: &str) -> Res<Vec<SourceMatch>> {
+    async fn search(&self, titles: &[String], lang: &str) -> Res<Vec<SourceMatch>> {
+        let title = titles.first().map(String::as_str).unwrap_or_default();
         let d = self.gql("{sources{nodes{id name lang}}}", json!({}), "Suwayomi source list").await?;
         let srcs: Vec<(String, String, String)> = d["sources"]["nodes"].as_array().into_iter().flatten()
             .filter(|s| s["lang"].as_str() == Some(lang) && s["id"].as_str() != Some("0"))
