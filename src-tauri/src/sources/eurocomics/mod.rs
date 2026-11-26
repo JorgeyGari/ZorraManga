@@ -19,9 +19,10 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 
 const CHUNK: i32 = 512 * 1024;
-const SEARCH_LIMIT: usize = 300;
-const CAPTION_FETCH_BUDGET: usize = 12;
+const SEARCH_LIMIT: usize = 50;
+const CAPTION_FETCH_BUDGET: usize = 3;
 const CACHE_TTL: Duration = Duration::from_secs(30 * 60);
+const SEARCH_CACHE_TTL: Duration = Duration::from_secs(10 * 60);
 const MAX_ATTEMPTS: u32 = 3;
 const RETRY_WAIT: u64 = 30;
 const MAX_FLOOD_WAIT: u64 = 300;
@@ -119,6 +120,7 @@ fn best_conf(titles: &[String], key: &str) -> f32 {
     titles.iter().map(|t| series_match(t, key)).fold(0.0, f32::max)
 }
 
+#[derive(Clone)]
 struct Doc {
     id: i32,
     name: String,
@@ -153,9 +155,13 @@ fn make_hit(doc: &Doc, caption: Option<&Parsed>, titles: &[String]) -> Option<Hi
     })
 }
 
+/// A document and the caption post that announced it.
+type Found = (Doc, Option<Parsed>);
+
 #[derive(Default)]
 struct Shared {
     groups: Mutex<HashMap<String, (Instant, Vec<Hit>)>>,
+    searches: Mutex<HashMap<String, (Instant, Vec<Found>)>>,
 }
 
 #[derive(Clone)]
@@ -169,41 +175,43 @@ impl Eurocomics {
         Self { tg, shared: Arc::default() }
     }
 
-    async fn search_hits(&self, client: &Client, peer: PeerRef, titles: &[String]) -> Res<Vec<Hit>> {
+    /// Server-side search for one short query; identical queries are reused for 10 minutes.
+    async fn search_query(&self, client: &Client, peer: PeerRef, q: &str) -> Res<Vec<Found>> {
+        let key = crate::metadata::fuzzy::norm(q);
+        if let Some((t, docs)) = self.shared.searches.lock().expect("search cache lock").get(&key) {
+            if t.elapsed() < SEARCH_CACHE_TTL {
+                return Ok(docs.clone());
+            }
+        }
         let mut docs: BTreeMap<i32, Doc> = BTreeMap::new();
         let mut captions: BTreeMap<i32, Parsed> = BTreeMap::new();
-        for q in build_queries(titles) {
-            let mut it = client.search_messages(peer).query(&q).limit(SEARCH_LIMIT);
-            let mut floods = 0;
-            loop {
-                match it.next().await {
-                    Ok(Some(m)) => {
-                        if let Some(d) = as_doc(&m) {
-                            docs.insert(d.id, d);
-                        } else if m.media().is_none() {
-                            if let Some(c) = parse_caption(m.text()).filter(|_| m.text().contains('#')) {
-                                captions.insert(m.id(), c);
-                            }
+        let mut it = client.search_messages(peer).query(q).offset_id(0).limit(SEARCH_LIMIT);
+        let mut floods = 0;
+        loop {
+            match it.next().await {
+                Ok(Some(m)) => {
+                    if let Some(d) = as_doc(&m) {
+                        docs.insert(d.id, d);
+                    } else if m.media().is_none() {
+                        if let Some(c) = parse_caption(m.text()).filter(|_| m.text().contains('#')) {
+                            captions.insert(m.id(), c);
                         }
                     }
-                    Ok(None) => break,
-                    Err(e) => match flood_secs(&e) {
-                        Some(s) if floods < MAX_ATTEMPTS => {
-                            floods += 1;
-                            tokio::time::sleep(Duration::from_secs(s.min(MAX_FLOOD_WAIT))).await;
-                        }
-                        _ => return Err(crate::telegram::tg_err(&e)),
-                    },
                 }
+                Ok(None) => break,
+                Err(e) => match flood_secs(&e) {
+                    Some(s) if floods < MAX_ATTEMPTS => {
+                        floods += 1;
+                        tokio::time::sleep(Duration::from_secs(s.min(MAX_FLOOD_WAIT))).await;
+                    }
+                    _ => return Err(crate::telegram::tg_err(&e)),
+                },
             }
         }
         // The file usually follows its caption post without a caption of its own.
         let mut paired: HashMap<i32, Parsed> = HashMap::new();
         let mut budget = CAPTION_FETCH_BUDGET;
         for (cid, cap) in &captions {
-            if best_conf(titles, &cap.key) < MATCH_MIN {
-                continue;
-            }
             let next: Vec<i32> = (cid + 1..=cid + 3).collect();
             if let Some(id) = next.iter().find(|i| docs.contains_key(i)) {
                 paired.insert(*id, cap.clone());
@@ -216,7 +224,29 @@ impl Eurocomics {
                 }
             }
         }
-        Ok(docs.values().filter_map(|d| make_hit(d, paired.get(&d.id), titles)).collect())
+        let out: Vec<Found> = docs.into_values().map(|d| {
+            let caption = paired.remove(&d.id);
+            (d, caption)
+        }).collect();
+        self.shared.searches.lock().expect("search cache lock").insert(key, (Instant::now(), out.clone()));
+        Ok(out)
+    }
+
+    async fn search_hits(&self, client: &Client, peer: PeerRef, titles: &[String]) -> Res<Vec<Hit>> {
+        let mut docs: BTreeMap<i32, Found> = BTreeMap::new();
+        let mut queries = build_queries(titles);
+        queries.truncate(2);
+        for (i, q) in queries.into_iter().enumerate() {
+            let found = self.search_query(client, peer, &q).await?;
+            let empty = found.is_empty();
+            for (d, c) in found {
+                docs.insert(d.id, (d, c));
+            }
+            if i == 0 && !empty {
+                break;
+            }
+        }
+        Ok(docs.into_values().filter_map(|(d, c)| make_hit(&d, c.as_ref(), titles)).collect())
     }
 
     fn remember(&self, source_id: &str, hits: Vec<Hit>) {

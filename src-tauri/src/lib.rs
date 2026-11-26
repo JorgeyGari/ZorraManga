@@ -65,22 +65,32 @@ fn candidate_titles(manga: &Manga, meta: Option<&metadata::Metadata>) -> Vec<Str
     v
 }
 
-#[tauri::command]
-async fn find_sources(state: State<'_, AppState>, manga: Manga) -> Res<Vec<SourceMatch>> {
-    let s = state.settings();
-    let srcs = sources::all(&state.http, &s, &state.eurocomics);
+/// Keep Latin-script titles only (file names are Latin) and cap the list.
+fn candidate_titles_from(titles: Vec<String>) -> Vec<String> {
+    titles.into_iter().filter(|t| t.chars().all(|c| (c as u32) < 0x250)).take(8).collect()
+}
+
+/// Per-source time budget: a slow source must not delay the others.
+fn source_timeout(id: &str) -> std::time::Duration {
+    std::time::Duration::from_secs(match id {
+        "eurocomics" => 6,
+        _ => 4,
+    })
+}
+
+async fn find_sources_inner(st: &AppState, manga: Manga) -> Res<Vec<SourceMatch>> {
+    let s = st.settings();
+    let srcs = sources::all(&st.http, &s, &st.eurocomics);
     let basic = candidate_titles(&manga, None);
     let results = join_all(srcs.iter().map(|x| {
-        let (basic, manga, s, st) = (&basic, &manga, &s, &state);
+        let (basic, manga, s, st) = (&basic, &manga, &s, st);
         async move {
-            // Eurocomics matches Spanish file names: wait (bounded) for the merged Spanish title and synonyms.
-            let titles = if x.id() == "eurocomics" {
-                let meta = tokio::time::timeout(std::time::Duration::from_secs(30), st.metadata.get_cached(manga, &s.lang, s.prefer_listado_manga)).await.ok();
-                candidate_titles(manga, meta.as_ref())
-            } else {
-                basic.clone()
+            let run = async {
+                // Telegram matches Spanish file names: AniList synonyms come from the one shared details request.
+                let titles = if x.id() == "eurocomics" { candidate_titles_from(st.metadata.titles_for_sources(manga).await) } else { basic.clone() };
+                x.search(&titles, &s.lang).await
             };
-            x.search(&titles, &s.lang).await
+            tokio::time::timeout(source_timeout(x.id()), run).await.unwrap_or_else(|_| Err(format!("{} took too long and was skipped", x.id())))
         }
     }))
     .await;
@@ -95,6 +105,11 @@ async fn find_sources(state: State<'_, AppState>, manga: Manga) -> Res<Vec<Sourc
         return Err(errs.join("\n"));
     }
     Ok(out)
+}
+
+#[tauri::command]
+async fn find_sources(state: State<'_, AppState>, manga: Manga) -> Res<Vec<SourceMatch>> {
+    find_sources_inner(state.inner(), manga).await
 }
 
 #[tauri::command]
