@@ -80,22 +80,33 @@
         <button type="button" id="pickFolder" class="pill primary">Choose folder</button>
       </div>
     </div>
-    <label class="field">Kobo device
+    <label class="field wide">Kobo device
       <select name="device"></select>
     </label>
-    <label class="field">Language
+    <label class="field wide">Language
       <select name="lang"></select>
+    </label>
+    <label class="field wide">Reading direction
+      <select name="rtl">
+        <option value="auto">Automatic (from the series)</option>
+        <option value="rtl">Right to left</option>
+        <option value="ltr">Left to right</option>
+      </select>
     </label>
     <div class="checks">
       <label class="check"><input type="checkbox" name="grayscale"><span class="mini"></span>Grayscale</label>
       <label class="check"><input type="checkbox" name="splitSpreads"><span class="mini"></span>Split spreads</label>
       <label class="check"><input type="checkbox" name="cropMargins"><span class="mini"></span>Crop margins</label>
-      <label class="check"><input type="checkbox" name="rtl"><span class="mini"></span>Right to left</label>
       <label class="check wide"><input type="checkbox" name="preferListadoManga"><span class="mini"></span>Prefer ListadoManga for Spanish details</label>
     </div>
-    <label class="field wide">Eurocomics URL
-      <input name="eurocomicsUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://">
-    </label>
+    <section id="tg" class="tg wide" aria-labelledby="tgTitle">
+      <h3 id="tgTitle">Telegram</h3>
+      <p class="hint">Eurocomics volumes come from a Telegram channel, read with your own account.</p>
+      <div id="tgBox" aria-live="polite"></div>
+      <label class="field">Channel name
+        <input name="telegramChannel" type="text" autocomplete="off" spellcheck="false" placeholder="Eurocomicsss">
+      </label>
+    </section>
     <label class="field wide">Suwayomi URL
       <input name="suwayomiUrl" type="url" autocomplete="off" spellcheck="false" placeholder="http://localhost:4567">
     </label>

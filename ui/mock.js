@@ -33,6 +33,7 @@ const RAW = [
   ['Kaiju No. 8', '怪獣8号', 2020, 'RELEASING', 120, 14, 'Kafka cleans up after monsters until he swallows a small creature and gains a monster body. Now he wants to join the force that fights them.', ['Action', 'Sci-Fi'], 80],
   ['Look Back', 'ルックバック', 2021, 'FINISHED', 1, 1, 'Two girls who draw manga become friends and rivals over years of practice. A one shot about what art costs and what it gives back.', ['Drama'], 87],
   ['Monster', 'MONSTER', 1994, 'FINISHED', 162, 18, 'Dr. Tenma saves a boy and years later learns the boy grew into a killer. He chases the man he saved across Europe.', ['Mystery', 'Psychological', 'Thriller'], 90],
+  ['Hayate the Combat Butler', 'ハヤテのごとく!', 2004, 'FINISHED', 347, 52, 'Hayate is sold by his parents to pay their debts and ends up as the butler of a rich, headstrong girl. Comedy, parodies and a lot of running.', ['Comedy', 'Romance', 'Shounen'], 79],
 ];
 
 const MANGA = RAW.map(([title, titleNative, year, status, chapters, volumes, description, genres, score], i) => ({
@@ -40,8 +41,9 @@ const MANGA = RAW.map(([title, titleNative, year, status, chapters, volumes, des
 }));
 
 let settings = {
-  outputDir: '/home/you/Manga', device: 'clara-hd', grayscale: true, splitSpreads: true,
-  cropMargins: true, rtl: true, preferListadoManga: true, lang: 'en', eurocomicsUrl: 'https://eurocomics.example', suwayomiUrl: 'http://localhost:4567',
+  outputDir: '/home/you/Manga', device: 'clara-hd', grayscale: true, splitSpreads: true, cropMargins: true, rtl: null,
+  preferListadoManga: true, lang: 'en', telegramApiId: null, telegramApiHash: null, telegramChannel: 'Eurocomicsss',
+  suwayomiUrl: 'http://localhost:4567', batoUrl: '',
 };
 
 const CREDITS = [
@@ -63,7 +65,7 @@ async function metadata(m, lang) {
     genres: m.genres, tags: [], demographic: null, status: m.status, year: m.year, startDate: null, volumes: null, chapters: m.chapters,
     score: m.score / 10, coverUrl: m.coverUrl, ageRating: null, ids: { anilist: m.id, mal: null, listadomanga: null }, providers: ['anilist'],
     fieldSources: { title: 'anilist', summary: 'anilist', status: 'anilist', score: 'anilist', genres: 'anilist', chapters: 'anilist' },
-    volumeInfo: [], links: [], spanishEdition: false, matchConfidence: 1,
+    volumeInfo: [], links: [], spanishEdition: false, matchConfidence: 1, rtl: null,
   };
   if (i % 3 === 2) return base;
   const vols = Array.from({ length: Math.min(m.volumes, 8) }, (_, k) => ({
@@ -80,8 +82,8 @@ async function metadata(m, lang) {
   const es = /^es/.test(lang || '') ? { title: m.title + ' (edición española)', summary: 'Edición en español: ' + m.description } : {};
   return {
     ...mid, ...es, publisher: 'Norma Editorial', spanishEdition: true, ids: { ...mid.ids, listadomanga: 4000 + i }, providers: ['anilist', 'mal', 'listadomanga'],
-    volumeInfo: vols, matchConfidence: 0.94,
-    fieldSources: { ...mid.fieldSources, publisher: 'listadomanga', volumeInfo: 'listadomanga', summary: 'listadomanga', title: 'listadomanga' },
+    volumeInfo: vols, matchConfidence: 0.94, rtl: true,
+    fieldSources: { ...mid.fieldSources, publisher: 'listadomanga', volumeInfo: 'listadomanga', summary: 'listadomanga', title: 'listadomanga', rtl: 'listadomanga' },
   };
 }
 const DEVICES = [
@@ -103,11 +105,44 @@ export const listen = async (name, cb) => {
 const TITLES = ['The journey begins', 'A quiet morning', 'Old friends', 'The village festival', 'Rain on the road', 'First lesson', 'What we left behind', 'The long way home', 'Night market', 'A promise', 'Small victories', 'The locked door'];
 const sourceCount = new Map();
 
+// Fake Telegram login: api hash = 32 hex chars, login code 12345, two-step password "secret",
+// phone +34600000000 hits a flood wait. Open the page with ?tg=needs-code (etc.) to start in another state.
+let tg = { state: 'needs-credentials', phone: null, channel: null, error: null };
+{
+  const start = new URLSearchParams(globalThis.location?.search).get('tg');
+  if (start) tg = { state: start, phone: start === 'needs-credentials' || start === 'needs-login' ? null : '+34600123456', channel: start === 'ready' ? 'Eurocomics (Spanish manga)' : null, error: start === 'error' ? 'Could not reach Telegram. Check your internet connection and try again.' : null };
+}
+const tgReady = () => tg.state === 'ready';
+const TG_NEEDED = 'Connect Telegram in Settings to use Eurocomics';
+const volMeta = new Map(); // volume id -> { mb, nn }
+
+function volumes(sourceId, count, series) {
+  const out = [];
+  for (let v = 1; v <= count; v++) {
+    const nn = String(v).padStart(2, '0');
+    const mb = 120 + ((v * 53) % 280);
+    const name = v === 5 ? `${series} - Tomo ${nn} - Edicion coleccionista con sobrecubierta y postales exclusivas (Planeta DeAgostini Comics, ${mb} MB)` : `${series} - Tomo ${nn} (Planeta Comic, ${mb} MB)`;
+    const id = `${sourceId}-m${1000 + v * 2}`;
+    volMeta.set(id, { mb, nn });
+    out.push({ id, number: String(v), volume: String(v), title: name, pages: null });
+    if (v === 3) { // same volume from a second publisher stays a separate entry
+      const id2 = `${sourceId}-m${1001 + v * 2}`;
+      volMeta.set(id2, { mb: 96, nn });
+      out.push({ id: id2, number: String(v), volume: String(v), title: `${series} - Tomo ${nn} (Panini Manga, 96 MB, reduced)`, pages: null });
+    }
+  }
+  return out;
+}
+
 function sourcesFor(m) {
   const n = m.chapters;
   const out = [{ source: 'mangadex', sourceId: `md-${m.id}`, title: m.title, lang: 'en', chapterCount: n, url: `https://mangadex.org/title/${m.id}` }];
   if (m.id % 3 !== 0) out.push({ source: 'bato', sourceId: `bt-${m.id}`, title: m.title, lang: 'en', chapterCount: Math.max(1, n - 3), url: `https://bato.to/series/${m.id}` });
-  if (m.id % 2 === 0) out.push({ source: 'eurocomics', sourceId: `ec-${m.id}`, title: m.title, lang: 'es', chapterCount: Math.max(1, n - 9), url: `https://eurocomics.example/${m.id}` });
+  if (tgReady() && (m.id % 2 === 0 || m.title.startsWith('Hayate'))) {
+    const hayate = m.title.startsWith('Hayate');
+    out.push({ source: 'eurocomics', sourceId: `ec-${m.id}`, title: hayate ? 'Hayate, el mayordomo de combate' : m.title, lang: 'es', chapterCount: Math.min(m.volumes, 12), url: null });
+    if (hayate) out.push({ source: 'eurocomics', sourceId: `ec2-${m.id}`, title: 'Hayate (edicion Panini)', lang: 'es', chapterCount: 4, url: null });
+  }
   if (m.id % 4 === 1) out.push({ source: 'suwayomi', sourceId: `sw-${m.id}`, title: m.title, lang: 'en', chapterCount: Math.max(1, n - 1), url: `http://localhost:4567/manga/${m.id}` });
   out.forEach((s) => sourceCount.set(s.sourceId, s.chapterCount));
   return out;
@@ -115,10 +150,34 @@ function sourcesFor(m) {
 
 let jobSeq = 0;
 const jobs = new Map();
+const ev = (job, id, o) => emit({ jobId: job.id, chapterId: id, done: 0, total: 0, path: null, error: null, ...o });
+
+// Telegram volume: slow percent download with bytes (one stall to prove the UI stays alive), then page preparation, then done.
+async function runVolume(job, id) {
+  const { mb = 200, nn = '00' } = volMeta.get(id) || {};
+  const totalBytes = mb * 1e6;
+  for (let pct = 0; pct <= 100; pct++) {
+    if (pct === 60) await wait(1500);
+    await wait(45);
+    if (job.cancelled) return;
+    ev(job, id, { state: 'downloading', unit: 'percent', done: pct, total: 100, bytes: Math.round((totalBytes * pct) / 100), totalBytes });
+  }
+  ev(job, id, { state: 'packing', unit: 'pages', done: 0, total: 0 }); // archive is being opened
+  await wait(800);
+  const pages = 120 + (mb % 70);
+  for (let d = 0; d <= pages; d += 10) {
+    if (job.cancelled) return;
+    ev(job, id, { state: 'packing', unit: 'pages', done: Math.min(d, pages), total: pages });
+    await wait(60);
+  }
+  if (job.cancelled) return;
+  ev(job, id, { state: 'done', unit: 'pages', done: pages, total: pages, path: `${settings.outputDir}/${job.title}/${job.title} - Vol ${nn}.cbz` });
+}
 
 async function run(job) {
   for (const id of job.ids) {
     if (job.cancelled) break;
+    if (job.vol) { await runVolume(job, id); continue; }
     const total = 14 + ((id.length * 7) % 18);
     emit({ jobId: job.id, chapterId: id, state: 'downloading', done: 0, total, path: null, error: null });
     const bad = job.source === 'bato' && id.endsWith('-c13');
@@ -156,6 +215,10 @@ export async function invoke(cmd, args = {}) {
     case 'find_sources': await wait(700); return sourcesFor(args.manga);
     case 'list_chapters': {
       await wait(500);
+      if (args.source === 'eurocomics') {
+        if (!tgReady()) throw TG_NEEDED;
+        return volumes(args.sourceId, sourceCount.get(args.sourceId) || 12, args.sourceId.startsWith('ec2') ? 'Hayate (edicion Panini)' : 'Hayate, el mayordomo de combate');
+      }
       const n = sourceCount.get(args.sourceId) || 30;
       return Array.from({ length: n }, (_, i) => ({
         id: `${args.sourceId}-c${i + 1}`, number: String(i + 1), volume: String(Math.ceil((i + 1) / 9)),
@@ -164,7 +227,8 @@ export async function invoke(cmd, args = {}) {
     }
     case 'start_download': {
       await wait(200);
-      const job = { id: `job-${++jobSeq}`, ids: args.chapterIds, source: args.source, title: args.manga.title.replace(/[^\w ]/g, ''), cancelled: false, failed: new Set(), finished: new Set() };
+      if (args.source === 'eurocomics' && !tgReady()) throw `${TG_NEEDED} (session expired)`;
+      const job = { id: `job-${++jobSeq}`, ids: args.chapterIds, source: args.source, vol: args.source === 'eurocomics', title: args.manga.title.replace(/[^\w ]/g, ''), cancelled: false, failed: new Set(), finished: new Set() };
       jobs.set(job.id, job);
       const keep = (p) => { if (['done', 'error', 'cancelled'].includes(p.state)) job.finished.add(p.chapterId); };
       listeners.add(keep);
@@ -175,11 +239,38 @@ export async function invoke(cmd, args = {}) {
     case 'cancel_download': { const j = jobs.get(args.jobId); if (j) j.cancelled = true; return null; }
     case 'get_metadata': return metadata(args.manga, args.lang);
     case 'pick_folder': await wait(250); return '~/Manga';
+    case 'tg_status': await wait(250); return { ...tg };
+    case 'tg_set_credentials':
+      await wait(300);
+      if (!Number.isInteger(args.apiId) || args.apiId <= 0) throw 'The API ID must be a whole number.';
+      if (!/^[0-9a-f]{32}$/i.test(args.apiHash || '')) throw 'The API hash must be 32 letters and digits (0 to 9, a to f). Copy it again from my.telegram.org.';
+      settings.telegramApiId = args.apiId;
+      tg = { ...tg, state: 'needs-login', error: null };
+      return null;
+    case 'tg_send_code':
+      await wait(500);
+      if (args.phone === '+34600000000') throw 'Telegram asked you to wait 30 seconds before asking for another code. Try again in a minute.';
+      if (!/^\+\d{7,15}$/.test(args.phone || '')) throw 'The phone number needs the country code and no spaces, like +34600123456.';
+      tg = { ...tg, state: 'needs-code', phone: args.phone };
+      return null;
+    case 'tg_submit_code':
+      await wait(500);
+      if (args.code !== '12345') throw 'That code is not right. Check the latest message from Telegram and try again.';
+      tg = { ...tg, state: 'needs-password' };
+      return null;
+    case 'tg_submit_password':
+      await wait(500);
+      if (args.password !== 'secret') throw 'That password is not right. Use the two-step password you set in Telegram.';
+      tg = { ...tg, state: 'ready', channel: 'Eurocomics (Spanish manga)', error: null };
+      return null;
+    case 'tg_logout': await wait(300); tg = { state: 'needs-login', phone: null, channel: null, error: null }; return null;
     case 'list_devices': return DEVICES;
     case 'get_settings': return { ...settings };
     case 'set_settings': {
       if (!args.settings.outputDir) throw 'Output folder is empty';
-      settings = { ...args.settings };
+      // the UI must never send Telegram keys or the removed Eurocomics URL here
+      for (const k of ['telegramApiId', 'telegramApiHash', 'eurocomicsUrl']) if (k in args.settings) throw `set_settings must not include ${k}`;
+      settings = { ...settings, ...args.settings };
       return null;
     }
     default: throw `Unknown command ${cmd}`;

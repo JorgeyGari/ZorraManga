@@ -25,8 +25,11 @@ const narrow = matchMedia('(max-width: 899px)');
 const S = {
   settings: null, devices: [], manga: null, results: [], query: '', page: 1, hasNext: false, seq: 0,
   sources: null, src: -1, chapters: null, sel: new Set(), last: -1, panelOpen: false,
-  jobs: new Map(), early: new Map(),
+  jobs: new Map(), early: new Map(), tg: null, tgBusy: false, tgMsg: '',
 };
+const isVol = () => S.sources?.[S.src]?.source === 'eurocomics'; // Eurocomics lists whole volumes, not chapters
+const words = (vol) => (vol ? ['Volume', 'volume'] : ['Chapter', 'chapter']);
+const isTg = (e) => /^Connect Telegram/i.test(String(e));
 
 /* ---------- toasts (achievement style) ---------- */
 const ICONS = {
@@ -34,21 +37,26 @@ const ICONS = {
   aqua: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   error: '<path d="M12 6v8M12 18v.5"/>',
 };
-function toast(title, text = '', kind = 'gold') {
+function toast(title, text = '', kind = 'gold', action = null) {
   const box = $('#toasts');
   const medal = h('span', { class: 'medal', 'aria-hidden': 'true' });
   medal.innerHTML = `<svg viewBox="0 0 24 24">${ICONS[kind]}</svg>`; // static strings only
   const t = h('div', { class: `toast ${kind}`, role: kind === 'error' ? 'alert' : 'status' }, medal,
-    h('div', {}, h('strong', { text: title }), text && h('p', { text })));
+    h('div', {}, h('strong', { text: title }), text && h('p', { text }),
+      action && h('button', { type: 'button', class: 'pill small primary', text: action.label, onclick: (e) => { e.stopPropagation(); action.run(); close(); } })));
   const close = () => { t.classList.add('out'); setTimeout(() => t.remove(), 260); };
   t.addEventListener('click', close);
   box.prepend(t);
   while (box.children.length > 4) box.lastChild.remove();
-  setTimeout(close, kind === 'error' ? 10000 : 5000);
+  setTimeout(close, kind === 'error' ? (action ? 15000 : 10000) : 5000);
 }
-const fail = (what, err, hint) => toast(what, `${err}. ${hint}`, 'error');
+const openTgSettings = () => openSheet('tg');
+const fail = (what, err, hint) => (isTg(err)
+  ? toast(what, String(err), 'error', { label: 'Open settings', run: openTgSettings })
+  : toast(what, `${err}. ${hint}`, 'error'));
 const errBox = (what, err, hint, retry) => h('div', { class: 'error', role: 'alert' },
-  h('h3', { text: what }), h('p', { text: `${err}. ${hint}` }),
+  h('h3', { text: what }), h('p', { text: isTg(err) ? String(err) : `${err}. ${hint}` }),
+  isTg(err) && h('button', { type: 'button', class: 'pill small primary', onclick: openTgSettings, text: 'Open settings' }),
   retry && h('button', { type: 'button', class: 'pill small', onclick: retry, text: 'Try again' }));
 
 /* ---------- covers ---------- */
@@ -191,7 +199,7 @@ function paintHero(title, native, status, year, summary) {
 /* ---------- merged metadata ---------- */
 const PROV = { anilist: 'AniList', mal: 'MyAnimeList', myanimelist: 'MyAnimeList', listadomanga: 'ListadoManga', mangadex: 'MangaDex' };
 const prov = (p) => PROV[String(p).toLowerCase()] || nice(String(p));
-const FIELDS = { title: 'Title', titleOriginal: 'Original title', summary: 'Synopsis', authors: 'Authors', artists: 'Artists', publisher: 'Publisher', status: 'Status', year: 'Year', startDate: 'Start date', volumes: 'Volumes', chapters: 'Chapters', score: 'Score', genres: 'Genres', tags: 'Tags', demographic: 'Demographic', ageRating: 'Age rating', coverUrl: 'Cover', volumeInfo: 'Volume details', altTitles: 'Alternative titles' };
+const FIELDS = { title: 'Title', titleOriginal: 'Original title', summary: 'Synopsis', authors: 'Authors', artists: 'Artists', publisher: 'Publisher', status: 'Status', year: 'Year', startDate: 'Start date', volumes: 'Volumes', chapters: 'Chapters', score: 'Score', genres: 'Genres', tags: 'Tags', demographic: 'Demographic', ageRating: 'Age rating', rtl: 'Reading direction', coverUrl: 'Cover', volumeInfo: 'Volume details', altTitles: 'Alternative titles' };
 const fmtDate = (s) => { const d = new Date(s); return Number.isNaN(+d) ? String(s) : d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }); };
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
 
@@ -247,6 +255,7 @@ function renderDetails() {
     ['Status', 'status', nice(d.status)], ['Year', d.startDate ? 'startDate' : 'year', d.startDate ? fmtDate(d.startDate) : d.year],
     ['Volumes', 'volumes', d.volumes], ['Chapters', 'chapters', d.chapters], ['Score', 'score', d.score != null ? `${Number(d.score).toFixed(1)} out of 10` : null],
     ['Demographic', 'demographic', nice(d.demographic)], ['Age rating', 'ageRating', d.ageRating],
+    ['Reading direction', 'rtl', d.rtl == null ? null : d.rtl ? 'Right to left' : 'Left to right'],
   ].filter(([, , v]) => v != null && v !== '' && !(Array.isArray(v) && !v.length)).flatMap(([label, f, v]) => [
     h('dt', { text: label }),
     h('dd', { text: Array.isArray(v) ? v.join(', ') : String(v), title: fs[f] ? `From ${prov(fs[f])}` : null, class: fs[f] ? 'tip' : null }),
@@ -282,33 +291,45 @@ function renderVolumes() {
     x.releaseDate && h('span', { text: fmtDate(x.releaseDate) })))));
 }
 
-async function loadSources() {
+async function loadSources(keep = false) {
   const m = S.manga;
-  renderSources();
+  const prev = keep ? S.sources?.[S.src]?.sourceId : null; // a silent refresh keeps the chosen source
+  if (!keep) renderSources();
   try {
     const r = await invoke('find_sources', { manga: m });
     if (m !== S.manga) return;
     S.sources = r;
+    if (prev) S.src = r.findIndex((x) => x.sourceId === prev);
     preferSpanish();
     renderSources();
-    if (r.length === 1) setSource(0);
+    if (r.length === 1 && S.src < 0) setSource(0);
   } catch (e) {
-    if (m !== S.manga) return;
+    if (m !== S.manga || keep) return;
     S.sources = e;
     renderSources();
   }
 }
 
+function tgCta() {
+  if (!S.tg || S.tg.state === 'ready') return null;
+  return h('div', { class: 'src dim', role: 'group', 'aria-label': 'Eurocomics, not connected' },
+    h('b', { text: 'Eurocomics' }), h('small', { text: 'Connect Telegram to search Eurocomics' }),
+    h('button', { type: 'button', class: 'pill small', text: 'Open settings', onclick: openTgSettings }));
+}
+
 function renderSources() {
   const box = $('#sources');
   if (!box) return;
-  const s = S.sources;
-  if (s == null) return box.replaceChildren(h('p', { class: 'hint', text: 'Looking for sources' }));
-  if (!Array.isArray(s)) return box.replaceChildren(errBox('Could not find sources', String(s), 'Check the Eurocomics and Suwayomi URLs in settings', loadSources));
-  if (!s.length) return box.replaceChildren(h('p', { class: 'hint', text: 'No source has this manga. Check the source URLs in settings or search another title.' }));
-  box.replaceChildren(h('div', { class: 'srcs' }, s.map((x, i) => h('button', {
+  const s = S.sources, cta = tgCta();
+  if (s == null) return put(box, h('p', { class: 'hint', text: 'Looking for sources' }), cta && h('div', { class: 'srcs' }, cta));
+  if (!Array.isArray(s)) return put(box, errBox('Could not find sources', String(s), 'Check the Suwayomi and Bato mirror URLs in settings', loadSources), cta && h('div', { class: 'srcs' }, cta));
+  if (!s.length && !cta) return put(box, h('p', { class: 'hint', text: 'No source has this manga. Check the source settings or search another title.' }));
+  const per = {};
+  s.forEach((x) => { per[x.source] = (per[x.source] || 0) + 1; });
+  put(box, !s.length && h('p', { class: 'hint', text: 'No other source has this manga.' }), h('div', { class: 'srcs' }, s.map((x, i) => h('button', {
     type: 'button', class: 'src', 'aria-pressed': String(i === S.src), title: x.title, onclick: () => setSource(i),
-  }, h('b', { text: SRC[x.source] || x.source }), h('small', { text: `${langName(x.lang)}, ${plural(x.chapterCount, 'chapter')}` })))));
+  }, h('b', { text: SRC[x.source] || x.source }),
+  h('small', { text: `${per[x.source] > 1 ? x.title + ', ' : ''}${langName(x.lang)}, ${plural(x.chapterCount, x.source === 'eurocomics' ? 'volume' : 'chapter')}` }))), cta));
 }
 
 async function setSource(i) {
@@ -329,19 +350,20 @@ async function setSource(i) {
 function renderChapters() {
   const box = $('#chapters');
   if (!box) return;
-  const c = S.chapters;
-  if (S.src < 0) box.replaceChildren(h('p', { class: 'hint', text: 'Pick a source to list its chapters.' }));
-  else if (c == null) box.replaceChildren(h('div', { class: 'skel' }, [1, 2, 3].map(() => h('i'))));
-  else if (!Array.isArray(c)) box.replaceChildren(errBox('Could not load chapters', String(c), 'Pick another source or try again', () => setSource(S.src)));
-  else if (!c.length) box.replaceChildren(h('p', { class: 'hint', text: 'This source has no chapters in this language. Change the language in settings or pick another source.' }));
+  const c = S.chapters, vol = isVol(), [One, one] = words(vol);
+  $('#h-ch').textContent = vol ? 'Volumes' : 'Chapters';
+  if (S.src < 0) put(box, h('p', { class: 'hint', text: 'Pick a source to list its chapters.' }));
+  else if (c == null) put(box, h('div', { class: 'skel' }, [1, 2, 3].map(() => h('i'))));
+  else if (!Array.isArray(c)) put(box, errBox(`Could not load ${one}s`, String(c), 'Pick another source or try again', () => setSource(S.src)));
+  else if (!c.length) put(box, h('p', { class: 'hint', text: `This source has no ${one}s in this language. Change the language in settings or pick another source.` }));
   else {
     const count = h('p', { class: 'count', id: 'count' });
-    box.replaceChildren(
+    put(box,
       h('div', { class: 'tools' }, count,
         h('button', { type: 'button', class: 'pill small', text: 'Select all', onclick: () => { c.forEach((x) => S.sel.add(x.id)); syncChapters(); } }),
         h('button', { type: 'button', class: 'pill small ghost', text: 'Clear', onclick: () => { S.sel.clear(); syncChapters(); } })),
       h('ul', { class: 'chaps' }, c.map((x, i) => {
-        const cb = h('input', { type: 'checkbox', 'aria-label': `Chapter ${x.number}${x.title ? ', ' + x.title : ''}` });
+        const cb = h('input', { type: 'checkbox', 'aria-label': `${One} ${x.number}${x.title ? ', ' + x.title : ''}` });
         cb.checked = S.sel.has(x.id);
         cb.addEventListener('click', (e) => {
           const [a, b] = e.shiftKey && S.last >= 0 ? [Math.min(S.last, i), Math.max(S.last, i)] : [i, i];
@@ -349,8 +371,8 @@ function renderChapters() {
           S.last = i; syncChapters();
         });
         return h('li', { class: 'chap', 'data-id': x.id, onclick: (e) => { if (e.target !== cb) cb.click(); } }, cb, h('span', { class: 'box' }),
-          h('span', { class: 't' }, h('b', { text: `Chapter ${x.number}` }), x.title && h('span', { text: x.title })),
-          h('span', { class: 'p', text: plural(x.pages, 'page') }));
+          h('span', { class: 't' }, h('b', { text: `${One} ${x.number}` }), x.title && h('span', { text: x.title, title: x.title })),
+          x.pages != null && h('span', { class: 'p', text: plural(x.pages, 'page') }));
       })));
   }
   syncChapters();
@@ -358,6 +380,7 @@ function renderChapters() {
 
 function syncChapters() {
   const c = Array.isArray(S.chapters) ? S.chapters : [];
+  const [, one] = words(isVol());
   document.querySelectorAll('.chap').forEach((li) => {
     const on = S.sel.has(li.dataset.id);
     li.classList.toggle('on', on);
@@ -365,14 +388,15 @@ function syncChapters() {
   });
   const n = S.sel.size;
   const cnt = $('#count');
-  if (cnt) cnt.textContent = `${n} of ${plural(c.length, 'chapter')} selected`;
+  if (cnt) cnt.textContent = `${n} of ${plural(c.length, one)} selected`;
   const b = $('#dl');
-  if (b) { b.disabled = !n; b.textContent = n ? `Download ${plural(n, 'chapter')}` : 'Download chapters'; }
+  if (b) { b.disabled = !n; b.textContent = n ? `Download ${plural(n, one)}` : `Download ${one}s`; }
 }
 
-function rangeText(chs) {
-  if (chs.length === 1) return `Chapter ${chs[0].number}`;
-  return `Chapters ${chs[0].number} to ${chs.at(-1).number}`;
+function rangeText(chs, vol) {
+  const [One] = words(vol);
+  if (chs.length === 1) return `${One} ${chs[0].number}`;
+  return `${One}s ${chs[0].number} to ${chs.at(-1).number}`;
 }
 
 async function download() {
@@ -383,7 +407,7 @@ async function download() {
   b.disabled = true;
   try {
     const jobId = await invoke('start_download', { manga: S.manga, source: x.source, sourceId: x.sourceId, chapterIds: chs.map((c) => c.id) });
-    addJob(jobId, S.manga, chs);
+    addJob(jobId, S.manga, chs, isVol());
     S.sel.clear(); syncChapters();
     closePanel(); setView('queue');
   } catch (e) {
@@ -393,24 +417,28 @@ async function download() {
 }
 
 /* ---------- download queue ---------- */
-const STATE_TXT = { queued: 'Waiting', packing: 'Packing CBZ', done: 'Saved', cancelled: 'Cancelled' };
+const STATE_TXT = { queued: 'Waiting', waiting: 'Waiting', done: 'Saved', cancelled: 'Cancelled' };
+const fmtBytes = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`);
 
-function addJob(id, manga, chs) {
-  const job = { id, manga, chs, rows: new Map(), st: new Map(), notified: false };
+function addJob(id, manga, chs, vol) {
+  const [One, one] = words(vol);
+  const job = { id, manga, chs, vol, rows: new Map(), st: new Map(), notified: false };
   const sub = h('p');
   const cancel = h('button', { type: 'button', class: 'pill small accent', text: 'Cancel', onclick: async () => {
-    try { await invoke('cancel_download', { jobId: id }); } catch (e) { fail('Could not cancel', String(e), 'Wait for the chapter to finish or close the app'); }
+    try { await invoke('cancel_download', { jobId: id }); } catch (e) { fail('Could not cancel', String(e), 'Wait for the current file to finish or close the app'); }
   } });
-  const list = h('ul', { class: 'rows', 'aria-label': `Chapters of ${manga.title}` });
+  const list = h('ul', { class: 'rows', 'aria-label': `${One}s of ${manga.title}` });
   for (const c of chs) {
+    const label = `${One} ${c.number}${vol && c.title ? ', ' + c.title : ''}`;
     const row = h('li', { class: 'row queued' },
-      h('b', { text: `Chapter ${c.number}` }), h('span', { class: 'st', text: STATE_TXT.queued }),
-      h('div', { class: 'bar', role: 'progressbar', 'aria-label': `Chapter ${c.number}`, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' },
+      h('div', { class: 'nm' }, h('b', { text: `${One} ${c.number}` }), vol && c.title && h('span', { text: c.title, title: c.title })),
+      h('span', { class: 'st', text: STATE_TXT.queued }),
+      h('div', { class: 'bar', role: 'progressbar', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' },
         h('span', { class: 'fill' }), h('span', { class: 'blob' })));
     job.rows.set(c.id, row);
     list.append(row);
   }
-  job.sub = sub; job.cancel = cancel;
+  job.sub = sub; job.cancel = cancel; job.one = one;
   job.el = h('section', { class: 'job swap' }, h('div', { class: 'job-h' }, h('div', {}, h('h3', { text: manga.title }), sub), cancel), list);
   S.jobs.set(id, job);
   $('#queue').prepend(job.el);
@@ -420,22 +448,44 @@ function addJob(id, manga, chs) {
   refreshJob(job);
 }
 
+// [status text, percent (undefined = keep), indeterminate]
+function describe(p) {
+  const unit = p.unit || 'pages';
+  switch (p.state) {
+    case 'downloading': {
+      if (unit === 'percent') {
+        const pct = Math.round(p.total ? (p.done / p.total) * 100 : p.done);
+        return [p.bytes != null && p.totalBytes ? `${fmtBytes(p.bytes)} of ${fmtBytes(p.totalBytes)}` : `${pct}%`, pct];
+      }
+      return [`Page ${p.done} of ${p.total}`, p.total ? Math.round((p.done / p.total) * 100) : 0];
+    }
+    case 'packing':
+      if (unit !== 'pages') return ['Packing CBZ', 100];
+      return p.total ? [`Preparing pages ${p.done} of ${p.total}`, Math.round((p.done / p.total) * 100)] : ['Opening the archive', 100, true];
+    case 'done': return ['Saved', 100];
+    case 'error': return [p.error || 'Failed'];
+    default: return [STATE_TXT[p.state] || nice(p.state), p.state === 'queued' || p.state === 'waiting' ? 0 : undefined];
+  }
+}
+
 function onProgress(p) {
   const job = S.jobs.get(p.jobId);
   if (!job) return S.early.set(p.jobId, [...(S.early.get(p.jobId) || []), p]);
   const row = job.rows.get(p.chapterId);
   if (!row) return;
   job.st.set(p.chapterId, p);
-  const pct = p.state === 'done' || p.state === 'packing' ? 100 : p.total ? Math.round((p.done / p.total) * 100) : 0;
-  row.className = `row ${p.state}`;
-  row.firstChild.nextSibling.textContent = p.state === 'downloading' ? `Page ${p.done} of ${p.total}`
-    : p.state === 'error' ? (p.error || 'Failed') : STATE_TXT[p.state];
-  row.firstChild.nextSibling.title = p.state === 'done' ? p.path || '' : '';
-  const bar = row.lastChild;
+  const bar = row.lastChild, st = row.children[1];
+  const [txt, pct0, indet] = describe(p);
+  const pct = pct0 ?? (Number(bar.dataset.pct) || 0); // errors and cancels keep the bar where it stopped
+  bar.dataset.pct = pct;
+  row.className = `row ${p.state}${indet ? ' indet' : ''}`;
+  st.textContent = txt;
+  st.title = p.state === 'done' ? p.path || '' : txt;
   bar.style.setProperty('--p', pct + '%');
   bar.firstChild.style.setProperty('--p', pct + '%');
   bar.lastChild.style.setProperty('--p', pct + '%');
   bar.setAttribute('aria-valuenow', String(pct));
+  bar.setAttribute('aria-valuetext', txt);
   refreshJob(job);
 }
 
@@ -443,7 +493,7 @@ function refreshJob(job) {
   const n = { done: 0, error: 0, cancelled: 0 };
   job.st.forEach((p) => { if (p.state in n) n[p.state]++; });
   const fin = n.done + n.error + n.cancelled;
-  job.sub.textContent = `${n.done} of ${plural(job.chs.length, 'chapter')} done` + (n.error ? `, ${n.error} failed` : '');
+  job.sub.textContent = `${n.done} of ${plural(job.chs.length, job.one)} done` + (n.error ? `, ${n.error} failed` : '');
   job.cancel.hidden = fin === job.chs.length;
   const active = [...S.jobs.values()].filter((j) => !j.notified).length;
   const badge = $('#badge');
@@ -454,18 +504,102 @@ function refreshJob(job) {
   badge.textContent = [...S.jobs.values()].filter((j) => !j.notified).length;
   badge.hidden = badge.textContent === '0';
   const doneChs = job.chs.filter((c) => job.st.get(c.id)?.state === 'done');
-  if (doneChs.length) toast('Downloaded', `${rangeText(doneChs)} of ${job.manga.title}`, 'gold');
+  if (doneChs.length) toast('Downloaded', `${rangeText(doneChs, job.vol)} of ${job.manga.title}`, 'gold');
   if (n.error) {
     const first = [...job.st.values()].find((p) => p.state === 'error');
-    fail(`${plural(n.error, 'chapter')} failed`, first.error || 'Unknown error', 'Check your connection and the output folder in settings, then download them again');
+    fail(`${plural(n.error, job.one)} failed`, first.error || 'Unknown error', 'Check your connection and the output folder in settings, then download them again');
   }
   if (!doneChs.length && !n.error) toast('Download cancelled', job.manga.title, 'aqua');
 }
 
+/* ---------- Telegram (Eurocomics login) ---------- */
+const tgStatus = async () => {
+  try { return await invoke('tg_status'); } catch (e) { return { state: 'error', phone: null, channel: null, error: String(e) }; }
+};
+// Eurocomics results only exist once Telegram is connected, so look again when that changes.
+function setTg(st) {
+  const was = S.tg?.state;
+  S.tg = st;
+  if (!S.manga) return;
+  if (was && was !== 'ready' && st.state === 'ready') loadSources(true);
+  if (was === 'ready' && st.state !== 'ready' && Array.isArray(S.sources)) { // logged out: drop Eurocomics, the CTA takes its place
+    const cur = S.sources[S.src];
+    S.sources = S.sources.filter((x) => x.source !== 'eurocomics');
+    S.src = cur ? S.sources.indexOf(cur) : -1;
+    if (S.src < 0) { S.chapters = null; S.sel = new Set(); renderChapters(); }
+  }
+}
+async function refreshTg() { setTg(await tgStatus()); renderTg(); renderSources(); }
+
+// fn reads the inputs synchronously, so call it before the busy re-render wipes them.
+async function tgRun(fn) {
+  let pending;
+  try { pending = Promise.resolve(fn()); } catch (e) { pending = Promise.reject(e); }
+  S.tgBusy = true; S.tgMsg = ''; renderTg();
+  try { await pending; } catch (e) { S.tgMsg = String(e); }
+  setTg(await tgStatus()); S.tgBusy = false;
+  renderTg(); renderSources();
+  focusTg();
+}
+const focusTg = () => $('#tgBox input:not([disabled]), #tgBox button:not([disabled])')?.focus();
+
+function renderTg() {
+  const box = $('#tgBox');
+  if (!box) return;
+  const st = S.tg, busy = S.tgBusy;
+  if (!st) return put(box, h('p', { class: 'hint', text: 'Checking Telegram' }));
+  const fld = (id, label, a = {}) => h('label', { class: 'field' }, label,
+    h('input', { id, type: 'text', autocomplete: 'off', spellcheck: 'false', disabled: busy, ...a }));
+  const btn = (label, fn, cls = 'primary') => h('button', { type: 'button', class: `pill ${cls}`, disabled: busy, 'aria-busy': busy ? 'true' : null, text: label, onclick: () => tgRun(fn) });
+  const link = h('a', { href: 'https://my.telegram.org/apps', target: '_blank', rel: 'noopener noreferrer', text: 'my.telegram.org',
+    onclick: (e) => { e.preventDefault(); openExternal('https://my.telegram.org/apps'); } });
+  const val = (id) => $(id).value.trim();
+  let body;
+  switch (st.state) {
+    case 'needs-credentials':
+      body = [h('p', { class: 'hint' }, 'You need an API ID and an API hash from Telegram. Create them at ', link, ' under API development tools'),
+        fld('tgApiId', 'API ID', { inputmode: 'numeric', value: S.settings?.telegramApiId ?? '' }),
+        fld('tgApiHash', 'API hash', { type: 'password' }),
+        btn('Save keys', () => {
+          const id = Number(val('#tgApiId'));
+          if (!Number.isInteger(id) || id <= 0) throw 'The API ID is a number, like 1234567. Copy it from my.telegram.org.';
+          return invoke('tg_set_credentials', { apiId: id, apiHash: val('#tgApiHash') });
+        })];
+      break;
+    case 'needs-login':
+      body = [fld('tgPhone', 'Phone number (with country code)', { type: 'tel', inputmode: 'tel', placeholder: '+34600123456', value: st.phone || '' }),
+        btn('Send code', () => invoke('tg_send_code', { phone: val('#tgPhone') }))];
+      break;
+    case 'needs-code':
+      body = [h('p', { class: 'hint', text: `Telegram sent a code${st.phone ? ' to ' + st.phone : ''}. Look for it in your Telegram app.` }),
+        fld('tgCode', 'Login code', { inputmode: 'numeric' }),
+        btn('Confirm', () => invoke('tg_submit_code', { code: val('#tgCode') }))];
+      break;
+    case 'needs-password':
+      body = [h('p', { class: 'hint', text: 'This account uses two-step verification.' }),
+        fld('tgPass', 'Two-step password', { type: 'password' }),
+        btn('Confirm', () => invoke('tg_submit_password', { password: $('#tgPass').value }))];
+      break;
+    case 'ready':
+      body = [h('p', { class: 'tg-ok', text: st.channel ? `Connected to ${st.channel}` : 'Connected to Telegram' }),
+        !st.channel && h('p', { class: 'inline-err', text: st.error || 'The channel was not found in your chats. Join it in Telegram or check the channel name.' }),
+        btn('Disconnect', () => invoke('tg_logout'), 'ghost')];
+      break;
+    default:
+      body = [h('p', { class: 'inline-err', role: 'alert', text: st.error || 'Could not reach Telegram.' }), btn('Try again', () => null)];
+  }
+  put(box, h('div', { class: 'tg-step' }, body, S.tgMsg && h('p', { class: 'inline-err', role: 'alert', text: S.tgMsg })));
+}
+$('#tgBox').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+  e.preventDefault(); // Enter confirms this step instead of saving the whole form
+  $('#tgBox .pill.primary')?.click();
+});
+
 /* ---------- settings sheet ---------- */
 const LANGS = ['en', 'es', 'es-la', 'pt-br', 'fr', 'de', 'it', 'ru', 'id', 'vi', 'pl', 'tr'];
 let sheetOpener = null;
-function openSheet() {
+function openSheet(section) {
   const f = $('#settingsForm'), s = S.settings;
   sheetOpener = document.activeElement;
   f.outputDir.value = s.outputDir || '';
@@ -473,13 +607,17 @@ function openSheet() {
   f.device.value = s.device;
   f.lang.replaceChildren(...(LANGS.includes(s.lang) ? LANGS : [s.lang, ...LANGS]).map((l) => h('option', { value: l, text: langName(l) })));
   f.lang.value = s.lang;
-  for (const k of ['grayscale', 'splitSpreads', 'cropMargins', 'rtl', 'preferListadoManga']) f[k].checked = !!s[k];
-  f.eurocomicsUrl.value = s.eurocomicsUrl || ''; f.suwayomiUrl.value = s.suwayomiUrl || ''; f.batoUrl.value = s.batoUrl || '';
+  f.rtl.value = s.rtl == null ? 'auto' : s.rtl ? 'rtl' : 'ltr';
+  for (const k of ['grayscale', 'splitSpreads', 'cropMargins', 'preferListadoManga']) f[k].checked = !!s[k];
+  f.telegramChannel.value = s.telegramChannel || '';
+  f.suwayomiUrl.value = s.suwayomiUrl || ''; f.batoUrl.value = s.batoUrl || '';
   $('#settingsBtn').setAttribute('aria-expanded', 'true');
   $('#backdrop').hidden = false;
   $('#sheet').inert = false;
   $('#sheet').classList.add('open');
-  $('#pickFolder').focus();
+  renderTg();
+  refreshTg().then(() => { if (section === 'tg') { $('#tg').scrollIntoView({ block: 'start' }); focusTg(); } });
+  if (section === 'tg') { $('#tg').scrollIntoView({ block: 'start' }); focusTg(); } else $('#pickFolder').focus();
 }
 $('#pickFolder').addEventListener('click', async () => {
   try {
@@ -495,6 +633,7 @@ function closeSheet() {
   $('#backdrop').hidden = true;
   $('#settingsBtn').setAttribute('aria-expanded', 'false');
   sheetOpener?.focus();
+  refreshTg();
 }
 $('#closeSheet').addEventListener('click', closeSheet);
 $('#backdrop').addEventListener('click', closeSheet);
@@ -507,13 +646,17 @@ $('#settingsForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = e.target;
   const next = {
+    ...S.settings, // keeps fields this form does not edit
     outputDir: f.outputDir.value.trim(), device: f.device.value, lang: f.lang.value,
-    grayscale: f.grayscale.checked, splitSpreads: f.splitSpreads.checked, cropMargins: f.cropMargins.checked, rtl: f.rtl.checked, preferListadoManga: f.preferListadoManga.checked,
-    eurocomicsUrl: f.eurocomicsUrl.value.trim(), suwayomiUrl: f.suwayomiUrl.value.trim(), batoUrl: f.batoUrl.value.trim(),
+    rtl: f.rtl.value === 'auto' ? null : f.rtl.value === 'rtl',
+    grayscale: f.grayscale.checked, splitSpreads: f.splitSpreads.checked, cropMargins: f.cropMargins.checked, preferListadoManga: f.preferListadoManga.checked,
+    telegramChannel: f.telegramChannel.value.trim(), suwayomiUrl: f.suwayomiUrl.value.trim(), batoUrl: f.batoUrl.value.trim(),
   };
+  // Telegram keys change only through tg_set_credentials; the backend keeps the stored ones.
+  delete next.telegramApiId; delete next.telegramApiHash; delete next.eurocomicsUrl;
   try {
     await invoke('set_settings', { settings: next });
-    S.settings = next;
+    S.settings = { ...S.settings, ...next };
     closeSheet();
     toast('Settings saved', 'New downloads use these options.', 'aqua');
   } catch (err) {
@@ -539,9 +682,10 @@ renderEmpty(); renderPanel(); setView('search'); syncPanel();
 $('#queue').append(h('div', { class: 'empty', id: 'queue-empty' }, h('h2', { text: 'Nothing downloading yet' }),
   h('p', { text: 'Pick a manga, choose its chapters, then press Download.' })));
 listen('download-progress', onProgress);
-S.settings = { outputDir: '', device: '', grayscale: true, splitSpreads: true, cropMargins: true, rtl: true, preferListadoManga: true, lang: 'en', eurocomicsUrl: '', suwayomiUrl: '' };
+S.settings = { outputDir: '', device: '', grayscale: true, splitSpreads: true, cropMargins: true, rtl: null, preferListadoManga: true, lang: 'en', telegramChannel: 'Eurocomicsss', suwayomiUrl: '', batoUrl: '' };
 try {
   [S.settings, S.devices] = await Promise.all([invoke('get_settings'), invoke('list_devices')]);
 } catch (e) {
   fail('Could not load settings', String(e), 'Restart the app; default options are used until then');
 }
+refreshTg();
