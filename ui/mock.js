@@ -41,8 +41,49 @@ const MANGA = RAW.map(([title, titleNative, year, status, chapters, volumes, des
 
 let settings = {
   outputDir: '/home/you/Manga', device: 'clara-hd', grayscale: true, splitSpreads: true,
-  cropMargins: true, rtl: true, lang: 'en', eurocomicsUrl: 'https://eurocomics.example', suwayomiUrl: 'http://localhost:4567',
+  cropMargins: true, rtl: true, preferListadoManga: true, lang: 'en', eurocomicsUrl: 'https://eurocomics.example', suwayomiUrl: 'http://localhost:4567',
 };
+
+const CREDITS = [
+  [['Kanehito Yamada'], ['Tsukasa Abe']], [['Ryoko Kui'], ['Ryoko Kui']], [['Tatsuki Fujimoto'], ['Tatsuki Fujimoto']],
+  [['Tsubasa Yamaguchi'], ['Tsubasa Yamaguchi']], [['Makoto Yukimura'], ['Makoto Yukimura']], [['Kiyohiko Azuma'], ['Kiyohiko Azuma']],
+  [['Tatsuya Endo'], ['Tatsuya Endo']], [['Kamome Shirahama'], ['Kamome Shirahama']], [['Naoya Matsumoto'], ['Naoya Matsumoto']],
+  [['Tatsuki Fujimoto'], ['Tatsuki Fujimoto']], [['Naoki Urasawa'], ['Naoki Urasawa']],
+];
+const ago = (n) => new Date(Date.UTC(2023, 0, 20) + n * 86400000 * 120).toISOString().slice(0, 10);
+
+// Three shapes of answer, by seed: Spanish edition (all providers), non-Spanish (AniList + MAL), AniList only.
+// The last manga answers slowly (6s) to exercise the loading state.
+async function metadata(m, lang) {
+  const i = MANGA.findIndex((x) => x.id === m.id);
+  await wait(i === MANGA.length - 1 ? 6000 : 1300);
+  const [authors, artists] = CREDITS[i % CREDITS.length];
+  const base = {
+    title: m.title, titleOriginal: m.titleNative, altTitles: [], summary: m.description, authors: [], artists: [], publisher: null,
+    genres: m.genres, tags: [], demographic: null, status: m.status, year: m.year, startDate: null, volumes: null, chapters: m.chapters,
+    score: m.score / 10, coverUrl: m.coverUrl, ageRating: null, ids: { anilist: m.id, mal: null, listadomanga: null }, providers: ['anilist'],
+    fieldSources: { title: 'anilist', summary: 'anilist', status: 'anilist', score: 'anilist', genres: 'anilist', chapters: 'anilist' },
+    volumeInfo: [], links: [], spanishEdition: false, matchConfidence: 1,
+  };
+  if (i % 3 === 2) return base;
+  const vols = Array.from({ length: Math.min(m.volumes, 8) }, (_, k) => ({
+    volume: String(k + 1), isbn: `978-84-679-${1000 + i * 10 + k}-${k}`, releaseDate: ago(k), coverUrl: art(`${m.title} ${k + 1}`, i + k + 1),
+  }));
+  const mid = {
+    ...base, authors, artists, volumes: m.volumes, startDate: `${m.year}-03-14`, demographic: 'seinen', ageRating: 'Mature 16+',
+    altTitles: [m.titleNative, `${m.title} (official)`, `${m.title.split(' ')[0]} no mono`], tags: ['Female protagonist', 'Magic', 'Travel', 'Ensemble cast', 'Coming of age'],
+    ids: { anilist: m.id, mal: 80000 + i, listadomanga: null }, providers: ['anilist', 'mal'], volumeInfo: vols.map((v) => ({ ...v, isbn: null, coverUrl: null })),
+    links: [{ name: 'Official site', url: 'https://example.com/' + m.id }],
+    fieldSources: { ...base.fieldSources, authors: 'mal', artists: 'mal', volumes: 'mal', startDate: 'mal', demographic: 'mal', ageRating: 'mal', tags: 'anilist', volumeInfo: 'mal' },
+  };
+  if (i % 3 === 1) return { ...mid, publisher: 'Kodansha' };
+  const es = /^es/.test(lang || '') ? { title: m.title + ' (edición española)', summary: 'Edición en español: ' + m.description } : {};
+  return {
+    ...mid, ...es, publisher: 'Norma Editorial', spanishEdition: true, ids: { ...mid.ids, listadomanga: 4000 + i }, providers: ['anilist', 'mal', 'listadomanga'],
+    volumeInfo: vols, matchConfidence: 0.94,
+    fieldSources: { ...mid.fieldSources, publisher: 'listadomanga', volumeInfo: 'listadomanga', summary: 'listadomanga', title: 'listadomanga' },
+  };
+}
 const DEVICES = [
   { id: 'nia', name: 'Kobo Nia', width: 758, height: 1024 },
   { id: 'clara-hd', name: 'Kobo Clara HD', width: 1072, height: 1448 },
@@ -132,6 +173,8 @@ export async function invoke(cmd, args = {}) {
       return job.id;
     }
     case 'cancel_download': { const j = jobs.get(args.jobId); if (j) j.cancelled = true; return null; }
+    case 'get_metadata': return metadata(args.manga, args.lang);
+    case 'pick_folder': await wait(250); return '~/Manga';
     case 'list_devices': return DEVICES;
     case 'get_settings': return { ...settings };
     case 'set_settings': {
