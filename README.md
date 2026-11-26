@@ -23,6 +23,12 @@ cargo test -- --ignored   # live smoke tests: AniList, MangaDex, ListadoManga, J
 cargo clippy --all-targets
 ```
 
+## Commands (Tauri)
+
+`search_manga`, `home_feed`, `find_sources`, `list_chapters`, `get_metadata`, `start_download`, `cancel_download`, `list_devices`, `pick_folder`, `get_settings`, `set_settings`, `tg_status`, `tg_set_credentials`, `tg_send_code`, `tg_submit_code`, `tg_submit_password`, `tg_logout`; event `download-progress`.
+
+`home_feed() -> { popular: [Manga], recent: [Manga] }`: `popular` is AniList trending; `recent` is the series folders in `outputDir` (newest `.cbz` first) matched to AniList, or AniList "recently updated" when nothing local matches. One request per row, 10 s cap, cached 10 minutes, never fails (empty rows).
+
 ## Layout
 
 - `ui/` frontend, served as-is (`withGlobalTauri`).

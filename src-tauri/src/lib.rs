@@ -2,6 +2,7 @@ mod anilist;
 mod archive;
 mod comicinfo;
 mod download;
+mod home;
 mod http;
 mod kobo;
 mod metadata;
@@ -22,6 +23,7 @@ use tauri_plugin_dialog::DialogExt;
 struct AppState {
     http: reqwest::Client,
     metadata: metadata::Providers,
+    home: home::HomeCache,
     tg: Arc<telegram::Telegram>,
     eurocomics: sources::eurocomics::Eurocomics,
     settings: RwLock<Settings>,
@@ -42,6 +44,13 @@ async fn search_manga(state: State<'_, AppState>, query: String, page: u32) -> R
         return Ok(SearchPage { items: vec![], has_next: false });
     }
     anilist::search(&state.http, query.trim(), page).await
+}
+
+/// Home page rows: trending manga and recently added/updated series. Never fails (empty rows instead).
+#[tauri::command]
+async fn home_feed(state: State<'_, AppState>) -> Result<home::Feed, String> {
+    let dir = state.settings().output_dir;
+    Ok(home::feed(&state.http, &state.home, &dir).await)
 }
 
 /// Distinct candidate titles: merged (Spanish when matched) title first, then AniList titles and synonyms.
@@ -253,6 +262,7 @@ pub fn run() {
             let tg = Arc::new(telegram::Telegram::new(config_dir, creds, s.telegram_channel.clone()));
             app.manage(AppState {
                 metadata: metadata::Providers::new(client.clone(), app.path().app_cache_dir()?),
+                home: Default::default(),
                 http: client,
                 eurocomics: sources::eurocomics::Eurocomics::new(tg.clone()),
                 tg,
@@ -265,6 +275,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             search_manga,
+            home_feed,
             find_sources,
             list_chapters,
             get_metadata,
