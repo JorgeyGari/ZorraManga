@@ -1,4 +1,4 @@
-import { invoke, listen, mocked, openExternal, fallbackFeed } from './api.js';
+import { invoke, listen, mocked, openExternal } from './api.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -81,12 +81,10 @@ const errBox = (what, err, hint, retry) => h('div', { class: 'error', role: 'ale
 
 /* ---------- covers ---------- */
 function cover(m) {
-  const hue = [...m.title].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 360;
-  const c = h('div', { class: 'cover' }, h('span', { text: [...m.title][0] || '?', 'aria-hidden': 'true' }));
-  c.style.setProperty('--hue', hue);
+  const c = h('div', { class: 'cover' });
   if (m.coverUrl) {
-    const i = h('img', { src: m.coverUrl, alt: '', loading: 'lazy' });
-    i.onerror = () => i.remove();
+    const i = h('img', { src: m.coverUrl, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
+    i.onerror = () => i.remove(); // leaves the plain neutral skeleton
     c.append(i);
   }
   return c;
@@ -173,14 +171,10 @@ function renderEmpty() {
 
 async function loadFeed() {
   try {
-    S.feed = await invoke('home_feed');
+    const f = await invoke('home_feed');
+    S.feed = f && typeof f === 'object' ? f : 'No suggestions came back';
   } catch (e) {
-    const msg = String(e);
-    if (/home_feed|unknown command|not found|no such command/i.test(msg)) {
-      S.feed = await fallbackFeed(); // command not in this backend yet: use seeded data
-    } else {
-      S.feed = msg;
-    }
+    S.feed = String(e); // inside the app a failed feed is an error row, never sample data
   }
   if (!$('#q').value.trim()) renderEmpty();
 }
