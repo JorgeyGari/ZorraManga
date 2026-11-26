@@ -1,6 +1,6 @@
 {"data":{"Media":{"id":30002,"idMal":2,"siteUrl":"https://anilist.co/manga/30002",
 "title":{"romaji":"Berserk","english":"Berserk","native":"ベルセルク"},
-"synonyms":["Beruseruku","Berserk Max","烙印勇士"],"isAdult":false,
+"countryOfOrigin":"JP","synonyms":["Beruseruku","Berserk Max","烙印勇士"],"isAdult":false,
 "startDate":{"year":1989,"month":8,"day":25},
 "tags":[{"name":"Tragedy","rank":97,"isMediaSpoiler":false},{"name":"Seinen","rank":95,"isMediaSpoiler":false},
  {"name":"Rape","rank":80,"isMediaSpoiler":true},{"name":"Gore","rank":40,"isMediaSpoiler":false},{"name":"Demons","rank":70,"isMediaSpoiler":false}],

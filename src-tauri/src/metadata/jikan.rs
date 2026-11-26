@@ -76,6 +76,7 @@ pub fn parse_entry(d: &Value) -> Metadata {
         chapters: d["chapters"].as_u64().map(|n| n as u32),
         score: d["score"].as_f64().map(|s| s as f32),
         cover_url: d["images"]["jpg"]["large_image_url"].as_str().or(d["images"]["jpg"]["image_url"].as_str()).unwrap_or_default().into(),
+        rtl: d["type"].as_str().map(|t| !matches!(t, "Manhwa" | "Manhua" | "OEL")),
         age_rating: explicit.iter().any(|g| g == "Hentai" || g == "Erotica").then(|| "Adults Only 18+".to_string()),
         links: d["url"].as_str().map(|u| vec![u.to_string()]).unwrap_or_default(),
         ..Default::default()

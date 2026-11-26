@@ -15,7 +15,7 @@ pub async fn search(c: &reqwest::Client, query: &str, page: u32) -> Res<SearchPa
 }
 
 const DETAILS: &str = "query($id:Int){Media(id:$id,type:MANGA){id idMal siteUrl title{romaji english native} \
-synonyms isAdult startDate{year month day} tags{name rank isMediaSpoiler} \
+synonyms isAdult countryOfOrigin startDate{year month day} tags{name rank isMediaSpoiler} \
 staff(perPage:10){edges{role node{name{full}}}}}}";
 
 /// Extra fields for metadata (synonyms, staff, tags, MAL id); see `metadata::parse_anilist_details`.
