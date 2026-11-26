@@ -8,7 +8,7 @@ use crate::model::{Manga, Res};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -69,7 +69,6 @@ pub struct Metadata {
 
 /// What providers get to work with.
 pub struct Ctx {
-    pub manga: Manga,
     /// Candidate titles for fuzzy matching: AniList romaji/english/native/synonyms.
     pub titles: Vec<String>,
     pub mal_id: Option<u64>,
@@ -195,23 +194,14 @@ pub fn parse_anilist_details(v: &Value, manga: &Manga) -> Metadata {
     md
 }
 
-struct AniListProvider(reqwest::Client);
-
-#[async_trait]
-impl MetadataProvider for AniListProvider {
-    async fn fetch(&self, ctx: &Ctx) -> Res<Option<Metadata>> {
-        let v = crate::anilist::details(&self.0, ctx.manga.id).await?;
-        Ok(Some(parse_anilist_details(&v, &ctx.manga)))
-    }
-}
-
 type MetaCell = std::sync::Arc<tokio::sync::OnceCell<Metadata>>;
-type MetaCache = std::sync::Mutex<std::collections::HashMap<(u64, String, bool), (std::time::Instant, MetaCell)>>;
+type MetaCache = std::sync::Mutex<HashMap<(u64, String, bool), (std::time::Instant, MetaCell)>>;
+type DetailsCache = std::sync::Mutex<HashMap<u64, std::sync::Arc<tokio::sync::OnceCell<Res<Value>>>>>;
 const CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(600);
 
 pub struct Providers {
     cache: MetaCache,
-    anilist: AniListProvider,
+    details: DetailsCache,
     listado: listado::ListadoManga,
     jikan: jikan::Jikan,
     http: reqwest::Client,
@@ -222,12 +212,36 @@ impl Providers {
     pub fn new(c: reqwest::Client, cache_dir: PathBuf) -> Self {
         Self {
             cache: Default::default(),
-            anilist: AniListProvider(c.clone()),
+            details: Default::default(),
             listado: listado::ListadoManga::new(c.clone(), cache_dir.clone().join("listadomanga-index.json")),
             jikan: jikan::Jikan::new(c.clone()),
             http: c,
             cache_dir,
         }
+    }
+
+    /// One AniList detail request per series, shared by source search, details and downloads.
+    fn details_cell(&self, id: u64) -> std::sync::Arc<tokio::sync::OnceCell<Res<Value>>> {
+        self.details.lock().expect("details cache lock").entry(id).or_default().clone()
+    }
+
+    /// Spanish/localised names for Telegram, without waiting for the full merged metadata.
+    /// The AniList request is the same shared one that `get_cached` uses.
+    pub async fn titles_for_sources(&self, manga: &Manga) -> Vec<String> {
+        let d = self.details_cell(manga.id).get_or_init(|| crate::anilist::details(&self.http, manga.id)).await.clone().ok();
+        let mut titles = vec![manga.title.clone()];
+        titles.extend(manga.title_native.clone());
+        if let Some(d) = d {
+            let al = parse_anilist_details(&d, manga);
+            titles.push(al.title);
+            titles.extend(al.alt_titles);
+        }
+        let mut seen = Vec::new();
+        titles.retain(|t| t.chars().count() >= 3 && !t.trim().is_empty() && {
+            let k = fuzzy::norm(t);
+            !k.is_empty() && !seen.contains(&k) && { seen.push(k); true }
+        });
+        titles
     }
 
     /// Like `get`, but concurrent and repeated calls for the same series share one lookup for 10 minutes
@@ -250,8 +264,9 @@ impl Providers {
 
     /// Never fails: providers that error or find no confident match are skipped.
     pub async fn get(&self, manga: &Manga, lang: &str, prefer_listado: bool) -> Metadata {
-        let mut ctx = Ctx { manga: manga.clone(), titles: vec![], mal_id: None };
-        let al = self.anilist.fetch(&ctx).await.ok().flatten().unwrap_or_else(|| from_manga(manga));
+        let mut ctx = Ctx { titles: vec![], mal_id: None };
+        let d = self.details_cell(manga.id).get_or_init(|| crate::anilist::details(&self.http, manga.id)).await.clone().ok();
+        let al = d.map(|v| parse_anilist_details(&v, manga)).unwrap_or_else(|| from_manga(manga));
         let mut titles: Vec<String> = vec![manga.title.clone()];
         titles.extend(manga.title_native.clone());
         titles.push(al.title.clone());
