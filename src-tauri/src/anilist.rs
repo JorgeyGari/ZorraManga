@@ -27,41 +27,63 @@ pub async fn details(c: &reqwest::Client, id: u64) -> Res<Value> {
     }
 }
 
-pub fn parse(v: &Value) -> Res<SearchPage> {
-    if let Some(msg) = v["errors"][0]["message"].as_str() {
-        return Err(format!("AniList error: {msg}"));
+/// One AniList `Media` object -> `Manga` (the shape every list command returns).
+fn media_to_manga(m: &Value) -> Option<Manga> {
+    let t = &m["title"];
+    let title = t["english"].as_str().or(t["romaji"].as_str()).or(t["native"].as_str())?;
+    Some(Manga {
+        id: m["id"].as_u64()?,
+        title: title.to_string(),
+        title_native: t["native"].as_str().map(String::from),
+        cover_url: m["coverImage"]["extraLarge"].as_str().or(m["coverImage"]["large"].as_str()).unwrap_or_default().to_string(),
+        banner_url: m["bannerImage"].as_str().map(String::from),
+        year: m["startDate"]["year"].as_u64().map(|y| y as u32),
+        status: m["status"].as_str().unwrap_or("UNKNOWN").to_string(),
+        chapters: m["chapters"].as_u64().map(|n| n as u32),
+        volumes: m["volumes"].as_u64().map(|n| n as u32),
+        description: strip_html(m["description"].as_str().unwrap_or_default()),
+        genres: m["genres"].as_array().map(|g| g.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default(),
+        score: m["averageScore"].as_f64().map(|s| s as f32),
+    })
+}
+
+fn check_errors(v: &Value) -> Res<()> {
+    match v["errors"][0]["message"].as_str() {
+        Some(msg) => Err(format!("AniList error: {msg}")),
+        None => Ok(()),
     }
+}
+
+pub fn parse(v: &Value) -> Res<SearchPage> {
+    check_errors(v)?;
     let page = &v["data"]["Page"];
     let media = page["media"].as_array().ok_or("AniList: unexpected response shape")?;
-    let items = media
-        .iter()
-        .filter_map(|m| {
-            let t = &m["title"];
-            let title = t["english"].as_str().or(t["romaji"].as_str()).or(t["native"].as_str())?;
-            Some(Manga {
-                id: m["id"].as_u64()?,
-                title: title.to_string(),
-                title_native: t["native"].as_str().map(String::from),
-                cover_url: m["coverImage"]["extraLarge"]
-                    .as_str()
-                    .or(m["coverImage"]["large"].as_str())
-                    .unwrap_or_default()
-                    .to_string(),
-                banner_url: m["bannerImage"].as_str().map(String::from),
-                year: m["startDate"]["year"].as_u64().map(|y| y as u32),
-                status: m["status"].as_str().unwrap_or("UNKNOWN").to_string(),
-                chapters: m["chapters"].as_u64().map(|n| n as u32),
-                volumes: m["volumes"].as_u64().map(|n| n as u32),
-                description: strip_html(m["description"].as_str().unwrap_or_default()),
-                genres: m["genres"]
-                    .as_array()
-                    .map(|g| g.iter().filter_map(|x| x.as_str().map(String::from)).collect())
-                    .unwrap_or_default(),
-                score: m["averageScore"].as_f64().map(|s| s as f32),
-            })
-        })
-        .collect();
+    let items = media.iter().filter_map(media_to_manga).collect();
     Ok(SearchPage { items, has_next: page["pageInfo"]["hasNextPage"].as_bool().unwrap_or(false) })
+}
+
+const FIELDS: &str = "id title{romaji english native} coverImage{extraLarge large} bannerImage startDate{year} status chapters volumes description(asHtml:false) genres averageScore";
+
+/// Top `n` manga for a `MediaSort` value (`TRENDING_DESC`, `UPDATED_AT_DESC`...): one request.
+pub async fn listing(c: &reqwest::Client, sort: &str, n: u32) -> Res<Vec<Manga>> {
+    let q = format!("query($n:Int){{Page(page:1,perPage:$n){{media(type:MANGA,sort:{sort},isAdult:false){{{FIELDS}}}}}}}");
+    let v = http::post_json(c, URL, &json!({"query": q, "variables": {"n": n}}), "AniList listing").await?;
+    Ok(parse(&v)?.items)
+}
+
+/// Best AniList match for each name, all in one aliased GraphQL request (`None` when nothing was found).
+pub async fn match_titles(c: &reqwest::Client, names: &[String]) -> Res<Vec<Option<Manga>>> {
+    let decl: String = (0..names.len()).map(|i| format!("$s{i}:String,")).collect();
+    let body: String = (0..names.len()).map(|i| format!("m{i}:Page(perPage:1){{media(search:$s{i},type:MANGA,sort:SEARCH_MATCH){{{FIELDS}}}}} ")).collect();
+    let vars: serde_json::Map<String, Value> = names.iter().enumerate().map(|(i, n)| (format!("s{i}"), json!(n))).collect();
+    let q = format!("query({}){{{}}}", decl.trim_end_matches(','), body);
+    let v = http::post_json(c, URL, &json!({"query": q, "variables": vars}), "AniList title match").await?;
+    parse_matches(&v, names.len())
+}
+
+pub fn parse_matches(v: &Value, n: usize) -> Res<Vec<Option<Manga>>> {
+    check_errors(v)?;
+    Ok((0..n).map(|i| media_to_manga(&v["data"][format!("m{i}")]["media"][0])).collect())
 }
 
 /// AniList descriptions carry `<br>`, `<i>` etc. even with asHtml:false.
@@ -112,5 +134,27 @@ mod tests {
     fn surfaces_api_error() {
         let v: Value = serde_json::from_str(r#"{"errors":[{"message":"Too Many Requests."}]}"#).unwrap();
         assert!(parse(&v).unwrap_err().contains("Too Many Requests"));
+    }
+
+    #[test]
+    fn parses_trending_fixture() {
+        let v: Value = serde_json::from_str(r#"{"data":{"Page":{"media":[
+          {"id":1,"title":{"romaji":"One Piece","english":null,"native":"ONE PIECE"},"coverImage":{"large":"https://x/1.jpg"},
+           "startDate":{"year":1997},"status":"RELEASING","chapters":null,"volumes":null,"description":null,"genres":["Adventure"],"averageScore":88},
+          {"id":2,"title":{"romaji":"Berserk","english":"Berserk","native":null},"coverImage":{"extraLarge":"https://x/2.jpg"},
+           "startDate":{"year":null},"status":"RELEASING","genres":[],"averageScore":null}]}}}"#).unwrap();
+        let items = parse(&v).unwrap().items;
+        assert_eq!(items.iter().map(|m| m.id).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!((items[0].cover_url.as_str(), items[0].year, items[0].description.as_str()), ("https://x/1.jpg", Some(1997), ""));
+        assert_eq!((items[1].title.as_str(), items[1].year, items[1].score), ("Berserk", None, None));
+    }
+
+    #[test]
+    fn parses_aliased_title_matches() {
+        let v: Value = serde_json::from_str(r#"{"data":{"m0":{"media":[{"id":30696,"title":{"romaji":"Hayate no Gotoku!","english":"Hayate The Combat Butler","native":null}}]},"m1":{"media":[]}}}"#).unwrap();
+        let r = parse_matches(&v, 2).unwrap();
+        assert_eq!(r[0].as_ref().map(|m| m.id), Some(30696));
+        assert!(r[1].is_none());
+        assert!(parse_matches(&serde_json::json!({"errors":[{"message":"x"}]}), 1).is_err());
     }
 }
