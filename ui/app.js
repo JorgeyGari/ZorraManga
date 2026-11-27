@@ -152,6 +152,7 @@ narrow.addEventListener('change', syncPanel);
 document.querySelectorAll('.dbtn[data-go]').forEach((b) => b.addEventListener('click', () => {
   const go = b.dataset.go;
   if (go === 'settings') return openSheet();
+  if (go === 'setup') return openWizard();
   if (go === 'sources') {
     if (!S.manga) return toast('No manga selected', 'Search and pick a manga to see where it is available.', 'aqua');
     openPanel();
@@ -824,6 +825,90 @@ $('#settingsForm').addEventListener('submit', async (e) => {
   }
 });
 
+/* ---------- first-run setup ---------- */
+const SETUP_KEY = 'setupDone';
+const witch = (cls = '') => h('span', { class: `wz-witch ${cls}`, 'aria-hidden': 'true' }, h('span', { class: 'fetch-sprite' }));
+function openWizard() {
+  if ($('#wizard')) return;
+  const opener = document.activeElement;
+  const s = S.settings;
+  const w = { i: 0, outputDir: s.outputDir || '', device: s.device || '', lang: s.lang || 'en', rtl: s.rtl ?? null };
+  const sel = (key, opts) => {
+    const el = h('select', { 'aria-labelledby': 'wzTitle', onchange: () => { w[key] = el.value; } }, opts.map(([v, t]) => h('option', { value: v, text: t })));
+    el.value = w[key];
+    return el;
+  };
+  const folderIn = h('input', { type: 'text', readonly: true, placeholder: 'No folder chosen', 'aria-labelledby': 'wzTitle' });
+  const RTL = [[null, 'Let the app decide', 'Japanese manga reads right to left, comics left to right. Best choice if unsure.'], [true, 'Right to left', 'Like Japanese manga: start at the back cover side.'], [false, 'Left to right', 'Like Western comics and books.']];
+  const langs = (LANGS.includes(w.lang) ? LANGS : [w.lang, ...LANGS]).map((l) => [l, langName(l)]);
+  const devs = [['', 'A phone, tablet or computer (no changes)'], ...S.devices.map((d) => [d.id, `${d.name} (${d.width} by ${d.height})`])];
+  const steps = [
+    { title: 'Welcome!', say: 'Hi! I will help you set things up. It takes about a minute.',
+      body: () => h('p', { text: 'Manga tui finds a manga, lets you pick chapters, and saves them as files for your e-reader or any comic app. I will ask four quick questions. You can change every answer later in Settings.' }) },
+    { title: 'Where should downloads go?', say: 'Pick a folder you can find again, like Documents.', ok: () => !!w.outputDir,
+      body: () => { folderIn.value = w.outputDir; return h('div', { class: 'pathrow' }, folderIn, h('button', { type: 'button', class: 'pill primary', text: 'Choose folder', onclick: async () => {
+        try { const dir = await invoke('pick_folder'); if (dir) { w.outputDir = dir; folderIn.value = dir; render(); } } catch (e) { fail('Could not open the folder dialog', String(e), 'Try again, or restart the app'); }
+      } })); } },
+    { title: 'What do you read on?', say: 'Kobo readers get pages sized to fit their screen.',
+      body: () => [sel('device', devs), h('p', { class: 'hint', text: 'Not sure? Keep the first choice. Pages stay as they are.' })] },
+    { title: 'Which language do you read in?', say: 'I will look for chapters in this language first.',
+      body: () => [sel('lang', langs), h('p', { class: 'hint', text: 'Some manga are missing in some languages. You can switch per series later.' })] },
+    { title: 'How do you like to read?', say: 'This decides which way the pages turn.',
+      body: () => h('div', { class: 'wz-opts', role: 'radiogroup', 'aria-labelledby': 'wzTitle' }, RTL.map(([v, t, d]) => h('label', { class: 'wz-opt' },
+        h('input', { type: 'radio', name: 'wzrtl', checked: w.rtl === v, onchange: () => { w.rtl = v; } }), h('span', {}, h('strong', { text: t }), h('small', { text: d }))))) },
+    { title: 'All set!', say: 'Yay! Go find something good to read.', party: true,
+      body: () => h('ul', { class: 'wz-sum' }, [
+        ['Save to', w.outputDir || 'Not chosen'], ['Device', devs.find(([v]) => v === w.device)?.[1] || w.device],
+        ['Language', langName(w.lang)], ['Reading', RTL.find(([v]) => v === w.rtl)[1]],
+      ].map(([k, v]) => h('li', {}, h('span', { class: 'hint', text: k }), h('strong', { text: v })))) },
+  ];
+  const say = h('p', { class: 'wz-say', 'aria-live': 'polite' });
+  const walker = witch('wz-walker');
+  const confetti = Array.from({ length: 14 }, (_, n) => h('i', { style: `--x:${(n * 7.3) % 100}%;--d:${(n % 5) * .25}s;--c:${['#FF8FB1', '#FFD772', '#3FC1C9', '#8261FF'][n % 4]}` }));
+  const stage = h('div', { class: 'wz-stage' }, h('div', { class: 'wz-trail' }, witch('wz-extra a'), witch('wz-extra b'), walker), h('div', { class: 'wz-confetti', 'aria-hidden': 'true' }, confetti), say);
+  const title = h('h2', { id: 'wzTitle', tabindex: '-1' });
+  const body = h('div', { class: 'wz-body' });
+  const dots = h('div', { class: 'wz-dots', 'aria-hidden': 'true' }, steps.map(() => h('i')));
+  const back = h('button', { type: 'button', class: 'pill ghost', text: 'Back', onclick: () => { w.i--; render(true); } });
+  const next = h('button', { type: 'button', class: 'pill primary', onclick: () => (w.i === steps.length - 1 ? finish() : (w.i++, render(true))) });
+  const skip = h('button', { type: 'button', class: 'pill ghost', text: 'Skip for now', onclick: () => close() });
+  const card = h('div', { class: 'wz-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'wzTitle' }, stage, dots, title, body, h('div', { class: 'actions' }, back, skip, next));
+  const root = h('div', { id: 'wizard', class: 'wz-backdrop' }, card);
+  function render(focus) {
+    const st = steps[w.i];
+    walker.style.setProperty('--p', w.i / (steps.length - 1));
+    card.classList.toggle('wz-party', !!st.party);
+    say.textContent = st.say;
+    title.textContent = st.title;
+    put(body, st.body());
+    body.classList.remove('swap'); void body.offsetWidth; body.classList.add('swap');
+    [...dots.children].forEach((d, n) => d.classList.toggle('on', n <= w.i));
+    back.hidden = w.i === 0; skip.hidden = w.i === steps.length - 1;
+    next.textContent = w.i === steps.length - 1 ? 'Start reading' : w.i === 0 ? "Let's go" : 'Next';
+    next.disabled = st.ok ? !st.ok() : false;
+    if (focus) title.focus();
+  }
+  function close() {
+    localStorage.setItem(SETUP_KEY, '1');
+    root.remove();
+    opener?.focus?.();
+  }
+  async function finish() {
+    const out = { ...S.settings, outputDir: w.outputDir, device: w.device, lang: w.lang, rtl: w.rtl };
+    delete out.telegramApiId; delete out.telegramApiHash; delete out.eurocomicsUrl; delete out.telegramChannel;
+    try {
+      await invoke('set_settings', { settings: out });
+      S.settings = { ...S.settings, ...out };
+      close();
+      toast('Setup done', 'You can change these any time in Settings.', 'aqua');
+    } catch (e) {
+      fail('Settings not saved', String(e), 'Check that the output folder exists and can be written to');
+    }
+  }
+  root.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  document.body.append(root);
+  render(true);
+}
 /* ---------- theme slider ---------- */
 const themeBtn = $('#theme');
 function paintTheme() { themeBtn.setAttribute('aria-checked', String(document.documentElement.dataset.theme === 'dark')); }
@@ -850,3 +935,7 @@ try {
   fail('Could not load settings', String(e), 'Restart the app; default options are used until then');
 }
 refreshTg();
+if (!localStorage.getItem(SETUP_KEY)) {
+  if (S.settings.outputDir) localStorage.setItem(SETUP_KEY, '1'); // already configured: do not nag
+  else openWizard();
+}
