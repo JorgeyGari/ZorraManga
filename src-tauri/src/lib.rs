@@ -10,6 +10,7 @@ mod model;
 mod settings;
 mod sources;
 mod telegram;
+mod timing;
 
 use futures_util::future::join_all;
 use model::{Chapter, Manga, Res, SearchPage, Settings, SourceMatch};
