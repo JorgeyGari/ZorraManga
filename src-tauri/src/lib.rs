@@ -253,7 +253,18 @@ async fn set_settings(state: State<'_, AppState>, mut settings: Settings) -> Res
     Ok(())
 }
 
+// WebKitWebProcess segfaulted in libnvidia-eglcore (compositor thread), leaving a dead blank window.
+// The DMABUF renderer is the usual trigger on NVIDIA. User can override by exporting the var.
+#[cfg(target_os = "linux")]
+fn work_around_webkit_gpu_crash() {
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+}
+
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    work_around_webkit_gpu_crash();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
