@@ -2,9 +2,10 @@ use super::Source;
 use crate::http;
 use crate::model::{Chapter, Manga, Res, SourceMatch};
 use async_trait::async_trait;
+use futures_util::future::join_all;
 use serde_json::Value;
 use std::collections::hash_map::DefaultHasher;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 const API: &str = "https://api.mangadex.org";
@@ -88,8 +89,7 @@ pub fn parse_recent(v: &Value) -> Vec<Manga> {
     }).collect()).unwrap_or_default()
 }
 
-pub fn parse_feed(v: &Value) -> Vec<Chapter> {
-    let mut seen = HashSet::new();
+fn feed_entries(v: &Value) -> Vec<(String, Chapter)> {
     v["data"]
         .as_array()
         .map(|a| a.iter().filter_map(|c| {
@@ -99,18 +99,39 @@ pub fn parse_feed(v: &Value) -> Vec<Chapter> {
             }
             let number = at["chapter"].as_str().unwrap_or("Oneshot").to_string();
             let volume = at["volume"].as_str().map(String::from);
-            if !seen.insert((number.clone(), volume.clone())) {
-                return None;
-            }
-            Some(Chapter {
+            Some((at["translatedLanguage"].as_str()?.to_string(), Chapter {
                 id: c["id"].as_str()?.into(),
                 number,
                 volume,
                 title: at["title"].as_str().filter(|t| !t.is_empty()).map(String::from),
                 pages: at["pages"].as_u64().map(|p| p as u32),
-            })
+            }))
         }).collect())
         .unwrap_or_default()
+}
+
+pub fn parse_feed(v: &Value) -> Vec<Chapter> {
+    let mut seen = HashSet::new();
+    feed_entries(v).into_iter().filter_map(|(_, c)| {
+        seen.insert((c.number.clone(), c.volume.clone())).then_some(c)
+    }).collect()
+}
+
+/// Counts downloadable chapters per language; `availableTranslatedLanguages` can be stale.
+fn count_feed(v: &Value, counts: &mut HashMap<String, u32>, seen: &mut HashSet<(String, String, Option<String>)>) {
+    for (lang, c) in feed_entries(v) {
+        if seen.insert((lang.clone(), c.number, c.volume)) {
+            *counts.entry(lang).or_insert(0) += 1;
+        }
+    }
+}
+
+fn with_counts(mut matches: Vec<SourceMatch>, counts: &HashMap<(String, String), u32>) -> Vec<SourceMatch> {
+    matches.retain(|m| counts.contains_key(&(m.source_id.clone(), m.lang.clone())));
+    for m in &mut matches {
+        m.chapter_count = counts.get(&(m.source_id.clone(), m.lang.clone())).copied();
+    }
+    matches
 }
 
 pub fn parse_at_home(v: &Value) -> Res<Vec<String>> {
@@ -134,7 +155,30 @@ impl Source for MangaDex {
             ("order[relevance]", "desc".into()),
         ];
         let v = http::get_json(&self.c, &format!("{API}/manga"), &q, "MangaDex search").await?;
-        Ok(parse_search(&v, lang))
+        let matches = parse_search(&v, lang);
+        let ids: HashSet<String> = matches.iter().map(|m| m.source_id.clone()).collect();
+        let feeds = join_all(ids.into_iter().map(|id| async move {
+            let (mut counts, mut seen) = (HashMap::new(), HashSet::new());
+            for page in 0..20u32 {
+                let q = [
+                    ("limit", "500".into()),
+                    ("offset", (page * 500).to_string()),
+                    ("includeExternalUrl", "0".into()),
+                ];
+                let feed = http::get_json(&self.c, &format!("{API}/manga/{id}/feed"), &q, "MangaDex chapter counts").await?;
+                count_feed(&feed, &mut counts, &mut seen);
+                let total = feed["total"].as_u64().unwrap_or(0) as u32;
+                if (page + 1) * 500 >= total {
+                    break;
+                }
+            }
+            Ok::<_, String>((id, counts))
+        })).await;
+        let counts: HashMap<(String, String), u32> = feeds.into_iter()
+            .filter_map(Result::ok)
+            .flat_map(|(id, by_lang)| by_lang.into_iter().map(move |(lang, n)| ((id.clone(), lang), n)))
+            .collect();
+        Ok(with_counts(matches, &counts))
     }
 
     async fn chapters(&self, manga_id: &str, lang: &str) -> Res<Vec<Chapter>> {
@@ -184,6 +228,36 @@ mod tests {
         let v: Value = serde_json::from_str(r#"{"data":[{"id":"a","attributes":{"title":{"en":"A"},"availableTranslatedLanguages":["pt-br","en","es"]}}]}"#).unwrap();
         let langs: Vec<_> = parse_search(&v, "es").into_iter().map(|m| m.lang).collect();
         assert_eq!(langs, ["es", "en", "pt-br"]);
+    }
+
+    #[test]
+    fn reborn_stale_language_has_no_source() {
+        let search = serde_json::json!({"data":[{"id":"reborn","attributes":{
+          "title":{"en":"Katekyo Hitman Reborn!"},"lastChapter":"409","availableTranslatedLanguages":["en","vi"]}}]});
+        let feed = serde_json::json!({"total":3,"data":[
+          {"id":"en-ext","attributes":{"chapter":"1","pages":20,"externalUrl":"https://x","translatedLanguage":"en"}},
+          {"id":"vi-1","attributes":{"chapter":"1","pages":20,"externalUrl":null,"translatedLanguage":"vi"}},
+          {"id":"vi-1-dup","attributes":{"chapter":"1","pages":18,"externalUrl":null,"translatedLanguage":"vi"}}]});
+        let (mut counts, mut seen) = (HashMap::new(), HashSet::new());
+        count_feed(&feed, &mut counts, &mut seen);
+        assert_eq!(counts.get("en"), None);
+        assert_eq!(counts.get("vi"), Some(&1));
+        let keyed: HashMap<(String, String), u32> = counts.into_iter().map(|(l, n)| (("reborn".into(), l), n)).collect();
+        let hits = with_counts(parse_search(&search, "en"), &keyed);
+        assert_eq!(hits.len(), 1);
+        assert_eq!((hits[0].lang.as_str(), hits[0].chapter_count), ("vi", Some(1)));
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn reborn_live_source_has_matching_chapter_count() {
+        let md = MangaDex::new(http::client());
+        let hits = md.search(&["Reborn!".into()], "en").await.unwrap();
+        let hit = hits.iter().find(|m| m.title == "Katekyo Hitman Reborn!").expect("Reborn source");
+        assert_ne!(hit.lang, "en", "stale English language must not be advertised");
+        let ch = md.chapters(&hit.source_id, &hit.lang).await.unwrap();
+        assert!(!ch.is_empty());
+        assert_eq!(hit.chapter_count, Some(ch.len() as u32));
     }
 
     #[test]
