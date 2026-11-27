@@ -138,8 +138,12 @@ async fn get_metadata(state: State<'_, AppState>, manga: Manga, lang: Option<Str
 }
 
 #[tauri::command]
-async fn start_download(app: tauri::AppHandle, state: State<'_, AppState>, manga: Manga, source: String, source_id: String, chapter_ids: Vec<String>) -> Res<String> {
-    let settings = state.settings();
+async fn start_download(app: tauri::AppHandle, state: State<'_, AppState>, manga: Manga, source: String, source_id: String, chapter_ids: Vec<String>, lang: Option<String>) -> Res<String> {
+    let mut settings = state.settings();
+    // The language picked in the download panel: chapters are listed, tagged and matched to metadata in it.
+    if let Some(l) = lang.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
+        settings.lang = l.to_string();
+    }
     if settings.output_dir.trim().is_empty() {
         return Err("Set an output folder in Settings before downloading.".into());
     }
@@ -162,7 +166,7 @@ async fn start_download(app: tauri::AppHandle, state: State<'_, AppState>, manga
     tauri::async_runtime::spawn(async move {
         // Once per job; slow or failing providers degrade to the AniList search data.
         let st = app.state::<AppState>();
-        let meta = tokio::time::timeout(std::time::Duration::from_secs(90), st.metadata.get_cached(&manga, &settings.lang, settings.prefer_listado_manga))
+        let meta = tokio::time::timeout(std::time::Duration::from_secs(90), st.metadata.get_cached(&manga, settings.lang.split('-').next().unwrap_or("en"), settings.prefer_listado_manga))
             .await
             .unwrap_or_else(|_| metadata::from_manga(&manga));
         let job = download::Job { id: job_id, meta, source_id, chapter_ids, settings, cancel };

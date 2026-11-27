@@ -24,21 +24,29 @@ fn pick_title(attrs: &Value) -> Option<String> {
     t.get("en").or_else(|| t.values().next()).and_then(|v| v.as_str()).map(String::from)
 }
 
+/// One match per language the title is translated into (same series id): the UI shows them as a language
+/// switch in one tab. `lang` (the settings language) comes first. Without a language list: `lang` alone.
 pub fn parse_search(v: &Value, lang: &str) -> Vec<SourceMatch> {
     v["data"]
         .as_array()
         .map(|a| a.iter().filter_map(|m| {
             let id = m["id"].as_str()?;
             let at = &m["attributes"];
-            Some(SourceMatch {
+            let title = pick_title(at)?;
+            let mut langs: Vec<&str> = at["availableTranslatedLanguages"].as_array().map(|l| l.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            if langs.is_empty() {
+                langs.push(lang);
+            }
+            langs.sort_by_key(|l| (!l.eq_ignore_ascii_case(lang), *l));
+            Some(langs.into_iter().map(move |l| SourceMatch {
                 source: "mangadex".into(),
                 source_id: id.into(),
-                title: pick_title(at)?,
-                lang: lang.into(),
+                title: title.clone(),
+                lang: l.into(),
                 chapter_count: at["lastChapter"].as_str().and_then(|s| s.parse::<f64>().ok()).map(|n| n as u32),
                 url: Some(format!("https://mangadex.org/title/{id}")),
-            })
-        }).collect())
+            }).collect::<Vec<_>>())
+        }).flatten().collect())
         .unwrap_or_default()
 }
 
@@ -123,7 +131,6 @@ impl Source for MangaDex {
         let q = [
             ("title", title.to_string()),
             ("limit", "5".into()),
-            ("availableTranslatedLanguage[]", lang.into()),
             ("order[relevance]", "desc".into()),
         ];
         let v = http::get_json(&self.c, &format!("{API}/manga"), &q, "MangaDex search").await?;
@@ -170,6 +177,13 @@ mod tests {
         assert_eq!(m.len(), 1);
         assert_eq!((m[0].title.as_str(), m[0].chapter_count), ("Berserk", Some(377)));
         assert_eq!(m[0].url.as_deref(), Some("https://mangadex.org/title/801513ba"));
+    }
+
+    #[test]
+    fn search_lists_every_language_wanted_first() {
+        let v: Value = serde_json::from_str(r#"{"data":[{"id":"a","attributes":{"title":{"en":"A"},"availableTranslatedLanguages":["pt-br","en","es"]}}]}"#).unwrap();
+        let langs: Vec<_> = parse_search(&v, "es").into_iter().map(|m| m.lang).collect();
+        assert_eq!(langs, ["es", "en", "pt-br"]);
     }
 
     #[test]

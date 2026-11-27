@@ -167,6 +167,7 @@ button { cursor: pointer; }
 .tabmain:focus-visible, .lang:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .langs { display: flex; flex-wrap: wrap; gap: 6px; }
 .lang { border: 0; border-radius: 999px; padding: 3px 11px; font-size: 12px; font-weight: 700; background: transparent; color: var(--text); box-shadow: inset 0 0 0 2px var(--line); transition: transform .5s var(--spring); }
+.lang-select { font: inherit; font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 999px; border: 2px solid var(--line); background: transparent; color: inherit; max-width: 100%; }
 .lang:active { transform: scale(.92); transition-duration: .06s; }
 .lang[aria-pressed="true"] { background: var(--aqua); color: var(--ink); box-shadow: none; }
 .src.multi.on .lang { color: var(--ink); box-shadow: inset 0 0 0 2px rgba(38, 52, 63, .35); }

@@ -1,15 +1,13 @@
 //! Bato via its site GraphQL endpoint (`{base}/ap2/`).
 //!
-//! UNVERIFIED: the bato.to / bato.si / bato.ing domains currently redirect to a "website closed"
-//! page, so these queries are written from the public v3x schema and could not be exercised.
-//! Point `batoUrl` in Settings at a live mirror; a closed or changed site yields a readable error.
+//! UNVERIFIED: every known bato domain (bato.to, bato.si, bato.ing, mto.to, ...) redirects to a
+//! "website closed" takedown page, so these queries come from the public v3x schema and could not be
+//! exercised. The source is only active when `batoUrl` in Settings points at a live mirror.
 use super::Source;
 use crate::http;
 use crate::model::{Chapter, Res, SourceMatch};
 use async_trait::async_trait;
 use serde_json::{json, Value};
-
-const DEFAULT_BASE: &str = "https://bato.to";
 
 pub struct Bato {
     c: reqwest::Client,
@@ -17,15 +15,15 @@ pub struct Bato {
 }
 
 impl Bato {
-    pub fn new(c: reqwest::Client, base: Option<String>) -> Self {
-        Self { c, base: base.unwrap_or_else(|| DEFAULT_BASE.into()) }
+    pub fn new(c: reqwest::Client, base: String) -> Self {
+        Self { c, base }
     }
 
     async fn gql(&self, query: &str, vars: Value, what: &str) -> Res<Value> {
         let url = format!("{}/ap2/", self.base);
         let v = http::post_json(&self.c, &url, &json!({"query": query, "variables": vars}), what)
             .await
-            .map_err(|e| format!("{e}. Bato is unreliable: its main domains were shut down; set a working mirror as the Bato URL in Settings."))?;
+            .map_err(|e| format!("{e}. Check the Bato mirror URL in Settings: the official domains were shut down."))?;
         match v["errors"][0]["message"].as_str() {
             Some(m) => Err(format!("{what}: {m}")),
             None => Ok(v["data"].clone()),
