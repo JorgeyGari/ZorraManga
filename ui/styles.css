@@ -79,16 +79,24 @@ button { cursor: pointer; }
 .tile { all: unset; box-sizing: border-box; display: block; width: 100%; min-width: 0; cursor: pointer; border-radius: 26px; transition: transform .55s var(--spring); }
 .tile:focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; }
 .tile:active { transform: scale(.92); transition-duration: .07s; }
-.tile .art { display: block; position: relative; aspect-ratio: 1; border-radius: 26px; overflow: hidden; box-shadow: var(--shadow); transition: box-shadow .3s; }
+.tile .art { display: block; position: relative; aspect-ratio: 2 / 3; }
+/* 3D book: three-quarter view at rest, cover facing front on hover/focus */
+.tile .book { display: block; padding: 0 10px; perspective: 700px; }
+.book .art { transform-style: preserve-3d; transform: rotateY(32deg); transition: transform .6s var(--spring); }
+.tile:hover .book .art, .tile:focus-visible .book .art { transform: rotateY(0deg); }
+.book .art .cover { border-radius: 2px 7px 7px 2px; overflow: hidden; box-shadow: var(--shadow); }
+.book .art::before { content: ''; position: absolute; top: 0; left: 0; width: 14px; height: 100%; border-radius: 2px 0 0 2px; background: linear-gradient(90deg, #15151c, #3a3a48); transform-origin: left; transform: rotateY(90deg); }
+.book .art::after { content: ''; position: absolute; top: 2px; right: 0; width: 12px; height: calc(100% - 4px); background: repeating-linear-gradient(0deg, #f3ecd9 0 2px, #cfc6ae 2px 3px); transform-origin: right; transform: rotateY(-90deg); }
+@media (prefers-reduced-motion: reduce) { .book .art { transition: none; } }
 .tile .name { display: block; margin-top: 10px; padding: 0 4px; font-size: 13px; font-weight: 500; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .tile.sel { transform: translateY(-6px) scale(1.04); }
-.tile.sel .art { box-shadow: 0 0 0 4px var(--butter), 0 0 0 7px var(--panel), 0 14px 30px var(--glow); }
+.tile.sel .art .cover { box-shadow: 0 0 0 4px var(--butter), 0 0 0 7px var(--panel), 0 14px 30px var(--glow); }
 .tile.sel .name { font-weight: 700; }
 .tile.sel:active { transform: translateY(-2px) scale(.95); }
 /* neutral skeleton behind the real image; shown alone only when there is no cover or it failed to load */
 .cover { position: relative; width: 100%; height: 100%; background: var(--ghost); }
 .cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.ghost-tile { aspect-ratio: 1; border-radius: 26px; background: var(--ghost); }
+.ghost-tile { aspect-ratio: 2 / 3; border-radius: 7px; background: var(--ghost); }
 .home-prompt { font-size: 15px; }
 .feed-row { margin-top: 24px; }
 .feed-row h2 { font-size: 17px; margin: 0 0 10px 6px; }
