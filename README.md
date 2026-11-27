@@ -32,7 +32,7 @@ cargo clippy --all-targets
 ## Layout
 
 - `ui/` frontend, served as-is (`withGlobalTauri`).
-- `src-tauri/src/`: `anilist.rs` metadata, `sources/` (one `Source` trait; `mangadex`, `bato`, `eurocomics`, `suwayomi`),
+- `src-tauri/src/`: `anilist.rs` metadata, `sources/` (one `Source` trait; `mangadex`, `bato`, `eurocomics`, `suwayomi`, scraped `mangapill`, `weebcentral`, `mangakatana`, `madara`, `mangastream`),
   `kobo.rs` device table + image pipeline, `comicinfo.rs`, `download.rs` job runner, `settings.rs`.
 - Settings: `settings.json` in the OS app config dir (Settings screen edits it). The Telegram API hash is stored there in plain text.
 
@@ -48,14 +48,15 @@ Edited in the app (gear icon), stored as `settings.json` in the app config dir.
 | `rtl` | Reading direction override: `true`/`false`, or `null` (default) = automatic per series (Japanese / ListadoManga "Oriental" = right-to-left, KR/CN = left-to-right, unknown = right-to-left). Drives `Manga=YesAndRightToLeft` and which half of a split spread comes first |
 | `lang` | Chapter / metadata language (`en`, `es`, ...) |
 | `preferListadoManga` | Spanish downloads use ListadoManga data first (default true) |
-| `suwayomiUrl`, `batoUrl` | Optional source endpoints; empty = source disabled (MangaDex always on, Bato needs a live mirror) |
+| `suwayomiUrl`, `batoUrl` | Optional source endpoints; empty = source disabled (MangaDex and the scraped sources are always on; Bato only runs with a live mirror) |
 | `telegramApiId`, `telegramApiHash` | Your Telegram API credentials (see Eurocomics). Written by the *Telegram* section, kept when other settings are saved |
 | `telegramChannels` | Exact titles of the Telegram chats to search (default `["Eurocomicsss", "Junior"]`; case-insensitive, whitespace collapsed). Alias: a name starting with `eurocomics` that matches no chat exactly may match one containing `eurocomics`, never the `+` films chat or the crowdfunding group (add that group by its exact title if you want it). The older single `telegramChannel` is still read from old files and migrated |
 
 ## Sources
 
-- **MangaDex**: official REST API, `Retry-After` honoured on 429.
-- **Bato**: GraphQL at `<batoUrl>/ap2/`. The bato.to domains are currently shut down; set a live mirror in `batoUrl`. Unverified.
+- **MangaDex**: official REST API, `Retry-After` honoured on 429. `find_sources` returns one match per language the series is translated into (same `sourceId`); the UI shows them as a language switch in the download panel (a dropdown above 6 languages), and `start_download(..., lang)` downloads, tags and matches metadata in the chosen language.
+- **Scraped sites** (HTML, no API key; checked live against a search, a chapter list, a chapter and a page image): MangaPill, WeebCentral, MangaKatana, MangaRead (`madara.rs`, any Madara-theme site can be added to `SITES`), Sushi-Scan (French, `mangastream.rs`). Search results are filtered by title similarity. `Source::referer` sends the site as `Referer` (with trailing slash) for image hosts that reject hotlinking. Sites behind Cloudflare (toonily, manhwatop, ...) answer 403 to this client and are not included. A site redesign breaks its parser: `cargo test live_scraped -- --ignored --nocapture` runs the network smoke test (set `Q=<title>`).
+- **Bato**: GraphQL at `<batoUrl>/ap2/`. Every known bato domain now serves a takedown page, so the source is only active when a live mirror is set in `batoUrl`. Unverified.
 - **Eurocomics**: Spanish manga/comic *volumes* from the Telegram channel `Eurocomicsss` through your own Telegram account (see below).
 - **Suwayomi**: set `suwayomiUrl` (e.g. `http://localhost:4567`) to reuse Tachiyomi extensions through Suwayomi-Server (checked against a live server). Suwayomi lists one source per extension *and language*, so `find_sources` returns one match per source with chapters in your language, its regional variants (`es-419`), English and multi-language (`all`) sources: `{ title: "MangaDex via Suwayomi", lang: "es", chapterCount: 12 }`. At most 8 sources, 4 at a time, 4 s each (5 s in total). A source that knows the series but has no chapters in its language is skipped. `list_chapters` uses the match's language and drops chapters clearly tagged with another language (`[EN]`, `(Spanish)` in the title or scanlator).
 

@@ -50,7 +50,21 @@ pub async fn post_json(c: &reqwest::Client, url: &str, body: &serde_json::Value,
     resp.json().await.map_err(|e| format!("{what}: invalid JSON ({e})"))
 }
 
-pub async fn get_bytes(c: &reqwest::Client, url: &str) -> Res<Vec<u8>> {
-    let resp = send(c.get(url), "page download").await?;
+/// Scraped sites reject the default `manga-tui` agent more often than a browser one.
+pub const BROWSER_UA: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+
+pub async fn get_text(c: &reqwest::Client, url: &str, what: &str) -> Res<String> {
+    let resp = send(c.get(url).header("User-Agent", BROWSER_UA), what).await?;
+    resp.text().await.map_err(|e| format!("{what}: {e}"))
+}
+
+/// `referer`: image hosts of some sources answer 403 without the site as referer, and some of those
+/// compare it exactly, so it is always sent with a trailing slash.
+pub async fn get_bytes(c: &reqwest::Client, url: &str, referer: Option<&str>) -> Res<Vec<u8>> {
+    let mut req = c.get(url);
+    if let Some(r) = referer {
+        req = req.header("User-Agent", BROWSER_UA).header("Referer", format!("{}/", r.trim_end_matches('/')));
+    }
+    let resp = send(req, "page download").await?;
     resp.bytes().await.map(|b| b.to_vec()).map_err(|e| format!("page download: {e}"))
 }

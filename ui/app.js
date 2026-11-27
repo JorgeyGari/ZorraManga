@@ -24,9 +24,9 @@ const plain = (html) => new DOMParser().parseFromString(String(html || '').repla
 const DN = (() => { try { return new Intl.DisplayNames(['en'], { type: 'language', languageDisplay: 'standard' }); } catch { return null; } })();
 const langName = (c) => {
   if (String(c).toLowerCase() === 'all') return 'All languages';
-  try { return DN?.of(c) || c; } catch { return c; }
+  try { return DN?.of(String(c).toLowerCase() === 'es-la' ? 'es-419' : c) || c; } catch { return c; } // MangaDex 'es-la' = Latin America
 };
-const SRC = { mangadex: 'MangaDex', bato: 'Bato', eurocomics: 'Eurocomics', suwayomi: 'Suwayomi' };
+const SRC = { mangadex: 'MangaDex', bato: 'Bato', eurocomics: 'Eurocomics', suwayomi: 'Suwayomi', mangapill: 'MangaPill', weebcentral: 'WeebCentral', mangakatana: 'MangaKatana', mangaread: 'MangaRead', sushiscan: 'Sushi-Scan' };
 const narrow = matchMedia('(max-width: 899px)');
 
 const S = {
@@ -448,6 +448,14 @@ function singleTab(t, withTitle) {
     h('b', { text: SRC[x.source] || x.source }), h('small', { text: srcInfo(x, withTitle) }));
 }
 
+// Many languages (MangaDex lists dozens): a dropdown instead of a wall of buttons.
+function langSelect(t, label, shown, pick) {
+  const sel = h('select', { class: 'lang-select', 'aria-label': label, onchange: () => pick(Number(sel.value)) },
+    t.idxs.map((i) => h('option', { value: String(i), text: S.sources[i].lang ? langName(S.sources[i].lang) : 'Unknown language' })));
+  sel.value = String(shown);
+  return sel;
+}
+
 function multiTab(t, withTitle) {
   const s = S.sources, name = SRC[t.src] || t.src, on = t.idxs.includes(S.src);
   const shown = on ? S.src : defaultLangIndex(t.src, t.idxs);
@@ -455,7 +463,7 @@ function multiTab(t, withTitle) {
   return h('div', { class: 'src multi' + (on ? ' on' : '') },
     h('button', { type: 'button', class: 'tabmain', 'aria-pressed': String(on), title: s[shown].title, onclick: () => pick(shown) },
       h('b', { text: name }), h('small', { text: srcInfo(s[shown], withTitle) })),
-    h('div', { class: 'langs', role: 'group', 'aria-label': `${withTitle ? s[shown].title : name} language` }, t.idxs.map((i) => h('button', {
+    t.idxs.length > 6 ? langSelect(t, `${withTitle ? s[shown].title : name} language`, shown, pick) : h('div', { class: 'langs', role: 'group', 'aria-label': `${withTitle ? s[shown].title : name} language` }, t.idxs.map((i) => h('button', {
       type: 'button', class: 'lang', 'aria-pressed': String(i === S.src), title: s[i].title, onclick: () => pick(i),
     }, s[i].lang ? langName(s[i].lang) : 'Unknown language'))));
 }
@@ -535,7 +543,7 @@ async function download() {
   const b = $('#dl');
   b.disabled = true;
   try {
-    const jobId = await invoke('start_download', { manga: S.manga, source: x.source, sourceId: x.sourceId, chapterIds: chs.map((c) => c.id) });
+    const jobId = await invoke('start_download', { manga: S.manga, source: x.source, sourceId: x.sourceId, chapterIds: chs.map((c) => c.id), lang: x.lang || null });
     addJob(jobId, S.manga, chs, isVol());
     S.sel.clear(); syncChapters();
     closePanel(); setView('queue');

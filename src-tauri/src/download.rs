@@ -161,7 +161,7 @@ pub fn build_info(m: &Metadata, ch: &Chapter, s: &Settings, rtl: bool, volume_so
     } else {
         (ch.title.as_deref(), m.chapters.or(m.volumes))
     };
-    let date = vol.and_then(|v| v.release_date.as_deref()).filter(|_| s.lang == "es").or(m.start_date.as_deref());
+    let date = vol.and_then(|v| v.release_date.as_deref()).filter(|_| s.lang.split('-').next().is_some_and(|l| l.eq_ignore_ascii_case("es"))).or(m.start_date.as_deref());
     let localized = (!m.title_original.is_empty() && m.title_original != m.title).then_some(m.title_original.as_str());
     let alt = m.alt_titles.iter().find(|t| t.is_ascii() && **t != m.title).map(String::as_str);
     comicinfo::xml(&comicinfo::Info {
@@ -199,7 +199,7 @@ async fn series_cover(http: &reqwest::Client, url: &str, dir: &Path) -> Option<V
     if url.is_empty() {
         return None;
     }
-    let bytes = crate::http::get_bytes(http, url).await.ok()?;
+    let bytes = crate::http::get_bytes(http, url, None).await.ok()?;
     let jpg = tokio::task::spawn_blocking(move || kobo::to_jpeg(&bytes)).await.ok()?.ok()?;
     std::fs::create_dir_all(dir).ok()?;
     std::fs::write(&path, &jpg).ok()?;
@@ -271,12 +271,13 @@ async fn one_chapter(
         rtl: job.rtl(),
         quality: 85,
     });
+    let referer = source.referer();
     let mut pages: Vec<Vec<u8>> = Vec::with_capacity(urls.len());
     let mut results = stream::iter(urls.into_iter().map(|u| {
         let http = http.clone();
         let opts = opts.clone();
         async move {
-            let bytes = crate::http::get_bytes(&http, &u).await?;
+            let bytes = crate::http::get_bytes(&http, &u, referer).await?;
             match opts {
                 Some(o) => tokio::task::spawn_blocking(move || kobo::process_page(&bytes, &o, true))
                     .await
