@@ -138,11 +138,15 @@ async fn get_metadata(state: State<'_, AppState>, manga: Manga, lang: Option<Str
 }
 
 #[tauri::command]
-async fn start_download(app: tauri::AppHandle, state: State<'_, AppState>, manga: Manga, source: String, source_id: String, chapter_ids: Vec<String>, lang: Option<String>) -> Res<String> {
+async fn start_download(app: tauri::AppHandle, state: State<'_, AppState>, manga: Manga, source: String, source_id: String, chapter_ids: Vec<String>, lang: Option<String>, pack: Option<bool>) -> Res<String> {
     let mut settings = state.settings();
     // The language picked in the download panel: chapters are listed, tagged and matched to metadata in it.
     if let Some(l) = lang.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
         settings.lang = l.to_string();
+    }
+    // The panel's "pack into one book" choice for this download wins over the saved default.
+    if let Some(p) = pack {
+        settings.pack_single = p;
     }
     if settings.output_dir.trim().is_empty() {
         return Err("Set an output folder in Settings before downloading.".into());
