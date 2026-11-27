@@ -184,10 +184,12 @@ async function search(page = 1) {
 
 // Search results and discovery rows share this one tile markup.
 function tile(m) {
+  const c = cover(m);
+  c.append(h('span', { class: 'name', text: m.title }));
   return h('button', {
     type: 'button', class: 'tile' + (S.manga?.id === m.id ? ' sel' : ''), 'data-id': m.id,
     'aria-pressed': String(S.manga?.id === m.id), 'aria-label': m.title, onclick: () => selectManga(m),
-  }, h('span', { class: 'book' }, h('span', { class: 'art' }, cover(m))), h('span', { class: 'name', text: m.title }));
+  }, h('span', { class: 'book' }, h('span', { class: 'art' }, c)));
 }
 
 function renderEmpty() {
