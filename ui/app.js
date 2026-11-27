@@ -202,8 +202,8 @@ function renderEmpty() {
       const items = f[key];
       if (!Array.isArray(items) || !items.length) return null;
       return h('section', { class: 'feed-row', 'aria-labelledby': `feed-${key}` },
-        h('h2', { id: `feed-${key}`, text: key === 'recent' ? 'Recently added/updated' : 'Popular' }),
-        h('ul', { class: 'feed-scroll', tabindex: '0', 'aria-label': `${key === 'recent' ? 'Recently added or updated' : 'Popular'} manga, scroll sideways` },
+        h('h2', { id: `feed-${key}`, text: key === 'recent' ? (f.recentLabel || 'Recently added/updated') : 'Popular' }),
+        h('ul', { class: 'feed-scroll', tabindex: '0', 'aria-label': `${key === 'recent' ? (f.recentLabel || 'Recently added or updated') : 'Popular'}, scroll sideways` },
           items.map((m) => h('li', {}, tile(m)))));
     });
   }

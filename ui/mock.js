@@ -230,7 +230,10 @@ export async function invoke(cmd, args = {}) {
       await wait(900);
       if (feedFlag === 'error') throw 'Could not load suggestions from AniList';
       if (feedFlag === 'empty') return { popular: [], recent: [] };
-      return { recent: [MANGA[0], MANGA[1], MANGA[5], MANGA[7], MANGA[9], MANGA[10]], popular: [MANGA[2], MANGA[4], MANGA[3], MANGA[6], MANGA[8], MANGA[11]] };
+      return {
+        recentLabel: feedFlag === 'fallback' ? 'Recently updated on AniList' : 'Recently added/updated in the sources',
+        recent: [MANGA[0], MANGA[1], MANGA[5], MANGA[7], MANGA[9], MANGA[10]], popular: [MANGA[2], MANGA[4], MANGA[3], MANGA[6], MANGA[8], MANGA[11]],
+      };
     }
     case 'search_manga': {
       await wait(450);
