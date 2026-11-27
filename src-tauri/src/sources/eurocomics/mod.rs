@@ -9,6 +9,7 @@ use crate::model::{Chapter, Res, SourceMatch};
 use crate::telegram::{flood_secs, is_stale_chat, tg_err, ChatRef, Telegram};
 use async_trait::async_trait;
 use futures_util::future::join_all;
+use futures_util::{stream, StreamExt};
 use grammers_client::media::Media;
 use grammers_client::session::types::PeerRef;
 use grammers_client::{Client, InvocationError};
@@ -20,7 +21,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 
+// grammers-client 0.12 caps a part at 512 KB (asserted in `chunk_size`).
 const CHUNK: i32 = 512 * 1024;
+const DOWNLOAD_WORKERS: usize = 8;
 const CAPTION_FETCH_BUDGET: usize = 3;
 const CACHE_TTL: Duration = Duration::from_secs(30 * 60);
 const SEARCH_CACHE_TTL: Duration = Duration::from_secs(10 * 60);
@@ -361,14 +364,35 @@ async fn attempt(client: &Client, peer: PeerRef, msg_id: i32, dest: &Path, progr
     file.set_len(chunks * CHUNK as u64).await.map_err(io)?;
     file.seek(std::io::SeekFrom::Start(chunks * CHUNK as u64)).await.map_err(io)?;
     let mut done = chunks * CHUNK as u64;
-    let mut it = client.iter_download(&doc).chunk_size(CHUNK).skip_chunks(chunks as i32);
-    while let Some(chunk) = it.next().await.map_err(Failure::Net)? {
-        if cancel.load(Ordering::Relaxed) {
-            return Ok(false);
+    if total == 0 {
+        let mut it = client.iter_download(&doc).chunk_size(CHUNK).skip_chunks(chunks as i32);
+        while let Some(chunk) = it.next().await.map_err(Failure::Net)? {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(false);
+            }
+            file.write_all(&chunk).await.map_err(io)?;
+            done += chunk.len() as u64;
+            progress(done, done);
         }
-        file.write_all(&chunk).await.map_err(io)?;
-        done += chunk.len() as u64;
-        progress(done, total.max(done));
+    } else {
+        // `buffered` runs DOWNLOAD_WORKERS part requests at once but yields them in order: the file stays
+        // contiguous (resumable) and memory is bounded. FILE_MIGRATE is handled inside `iter_download`.
+        let parts = total.div_ceil(CHUNK as u64) as i32;
+        let mut stream = stream::iter(chunks as i32..parts)
+            .map(|i| {
+                let (client, doc) = (client.clone(), doc.clone());
+                async move { client.iter_download(&doc).chunk_size(CHUNK).skip_chunks(i).next().await }
+            })
+            .buffered(DOWNLOAD_WORKERS);
+        while let Some(chunk) = stream.next().await {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(false);
+            }
+            let chunk = chunk.map_err(Failure::Net)?.ok_or_else(|| fatal("Telegram ended the file early."))?;
+            file.write_all(&chunk).await.map_err(io)?;
+            done += chunk.len() as u64;
+            progress(done, total.max(done));
+        }
     }
     file.flush().await.map_err(io)?;
     Ok(true)
