@@ -224,6 +224,10 @@ pub async fn run(job: Job, source: Box<dyn Source>, http: reqwest::Client, emit:
     };
     let series_dir = PathBuf::from(&job.settings.output_dir).join(sanitize(&job.meta.title));
     let cover = series_cover(&http, &job.meta.cover_url, &series_dir).await;
+    if job.settings.pack_single && !source.volume_based() && job.chapter_ids.len() > 1 {
+        packed(&job, &*source, &http, &all, &series_dir, &ev).await;
+        return;
+    }
     for cid in &job.chapter_ids {
         if job.cancel.load(Ordering::Relaxed) {
             ev(cid, "cancelled", 0, 0, None, None);
@@ -246,15 +250,8 @@ pub async fn run(job: Job, source: Box<dyn Source>, http: reqwest::Client, emit:
     }
 }
 
-async fn one_chapter(
-    job: &Job,
-    source: &dyn Source,
-    http: &reqwest::Client,
-    ch: &Chapter,
-    dir: &Path,
-    cover: Option<&[u8]>,
-    ev: &(impl Fn(&str, &'static str, u32, u32, Option<String>, Option<String>) + Sync),
-) -> Res<Option<String>> {
+/// Downloads and converts the pages of one chapter. `None` = cancelled.
+async fn fetch_pages(job: &Job, source: &dyn Source, http: &reqwest::Client, ch: &Chapter, cover: Option<&[u8]>, ev: &(impl Fn(&str, &'static str, u32, u32, Option<String>, Option<String>) + Sync)) -> Res<Option<Vec<Vec<u8>>>> {
     let s = &job.settings;
     let urls = source.pages(&ch.id).await?;
     if urls.is_empty() && cover.is_none() {
@@ -298,13 +295,74 @@ async fn one_chapter(
     if pages.is_empty() {
         pages.extend(cover.map(<[u8]>::to_vec));
     }
-    ev(&ch.id, "packing", total, total, None, None);
-    let xml = build_info(&job.meta, ch, s, job.rtl(), false, pages.len() as u32);
+    Ok(Some(pages))
+}
+
+async fn one_chapter(job: &Job, source: &dyn Source, http: &reqwest::Client, ch: &Chapter, dir: &Path, cover: Option<&[u8]>, ev: &(impl Fn(&str, &'static str, u32, u32, Option<String>, Option<String>) + Sync)) -> Res<Option<String>> {
+    let Some(pages) = fetch_pages(job, source, http, ch, cover, ev).await? else { return Ok(None) };
+    let n = pages.len() as u32;
+    ev(&ch.id, "packing", n, n, None, None);
+    let xml = build_info(&job.meta, ch, &job.settings, job.rtl(), false, n);
     let path = dir.join(chapter_file_name(&job.meta.title, ch));
     std::fs::create_dir_all(dir).map_err(|e| format!("Cannot create {}: {e}", dir.display()))?;
     let p = path.clone();
     tokio::task::spawn_blocking(move || write_cbz(&p, &pages, &xml)).await.map_err(|e| e.to_string())??;
     Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// All selected chapters, in reading order, into one `.cbz`. Pages stream into the file chapter by chapter,
+/// so memory stays at one chapter. A chapter that fails is reported and left out; the rest still ship.
+async fn packed(job: &Job, source: &dyn Source, http: &reqwest::Client, all: &[Chapter], dir: &Path, ev: &(impl Fn(&str, &'static str, u32, u32, Option<String>, Option<String>) + Sync)) {
+    let mut chs: Vec<&Chapter> = Vec::new();
+    for id in &job.chapter_ids {
+        match all.iter().find(|c| &c.id == id) {
+            Some(c) => chs.push(c),
+            None => ev(id, "error", 0, 0, None, Some("Chapter no longer listed by the source; refresh the chapter list.".into())),
+        }
+    }
+    let num = |c: &Chapter| c.number.trim().parse::<f64>().unwrap_or(f64::MAX);
+    chs.sort_by(|a, b| num(a).total_cmp(&num(b)));
+    let (Some(first), Some(last)) = (chs.first(), chs.last()) else { return };
+    let range = if first.number.trim() == last.number.trim() { first.number.trim().to_string() } else { format!("{}-{}", first.number.trim(), last.number.trim()) };
+    let book = Chapter { id: first.id.clone(), number: range, volume: None, title: None, pages: None };
+    let path = dir.join(chapter_file_name(&job.meta.title, &book));
+    let fail_all = |chs: &[&Chapter], e: String| chs.iter().for_each(|c| ev(&c.id, "error", 0, 0, None, Some(e.clone())));
+    if let Err(e) = std::fs::create_dir_all(dir) {
+        return fail_all(&chs, format!("Cannot create {}: {e}", dir.display()));
+    }
+    let mut w = match CbzWriter::create(&path) {
+        Ok(w) => w,
+        Err(e) => return fail_all(&chs, e),
+    };
+    let mut done: Vec<&Chapter> = Vec::new();
+    for ch in chs {
+        if job.cancel.load(Ordering::Relaxed) {
+            ev(&ch.id, "cancelled", 0, 0, None, None);
+            continue;
+        }
+        match fetch_pages(job, source, http, ch, None, ev).await {
+            Ok(Some(pages)) => match pages.iter().try_for_each(|p| w.add_page(p)) {
+                Ok(()) => {
+                    ev(&ch.id, "packing", pages.len() as u32, pages.len() as u32, None, None);
+                    done.push(ch);
+                }
+                Err(e) => return fail_all(&done.iter().copied().chain([ch]).collect::<Vec<_>>(), e),
+            },
+            Ok(None) => ev(&ch.id, "cancelled", 0, 0, None, None),
+            Err(e) => ev(&ch.id, "error", 0, 0, None, Some(e)),
+        }
+    }
+    if job.cancel.load(Ordering::Relaxed) {
+        return done.iter().for_each(|c| ev(&c.id, "cancelled", 0, 0, None, None)); // writer drops and removes the .part
+    }
+    if done.is_empty() {
+        return;
+    }
+    let xml = build_info(&job.meta, &book, &job.settings, job.rtl(), false, w.pages());
+    match w.finish(&xml) {
+        Ok(()) => done.iter().for_each(|c| ev(&c.id, "done", 1, 1, Some(path.to_string_lossy().into_owned()), None)),
+        Err(e) => fail_all(&done, e),
+    }
 }
 
 fn kobo_opts(job: &Job) -> Option<Opts> {
@@ -397,6 +455,15 @@ mod tests {
         assert_eq!(chapter_file_name("Berserk", &ch("10.5", Some("2"))), "Berserk Vol 2 - Ch 010.5.cbz");
         assert_eq!(chapter_file_name("A/B: C?", &ch("Oneshot", None)), "A_B_ C_ - Ch Oneshot.cbz");
         assert_eq!(sanitize("  ..  "), "Untitled");
+    }
+
+    #[test]
+    fn packed_book_is_named_by_its_chapter_range() {
+        // the book reuses the first chapter's number field for the range, so the file name shows it
+        // zero padding applies to single numbers only; a range keeps the numbers as the source lists them
+        assert_eq!(chapter_file_name("Berserk", &ch("1-3", None)), "Berserk - Ch 1-3.cbz");
+        assert_eq!(chapter_file_name("Berserk", &ch("10.5-10.6", None)), "Berserk - Ch 010.5-10.6.cbz");
+        assert_eq!(chapter_file_name("Berserk", &ch("7", None)), "Berserk - Ch 007.cbz");
     }
 
     #[test]
