@@ -1,6 +1,6 @@
 mod bato;
 pub mod eurocomics;
-mod mangadex;
+pub mod mangadex;
 mod suwayomi;
 
 use crate::model::{Chapter, Res, Settings, SourceMatch};

@@ -1,9 +1,11 @@
 use super::Source;
 use crate::http;
-use crate::model::{Chapter, Res, SourceMatch};
+use crate::model::{Chapter, Manga, Res, SourceMatch};
 use async_trait::async_trait;
 use serde_json::Value;
+use std::collections::hash_map::DefaultHasher;
 use std::collections::HashSet;
+use std::hash::{Hash, Hasher};
 
 const API: &str = "https://api.mangadex.org";
 
@@ -40,7 +42,44 @@ pub fn parse_search(v: &Value, lang: &str) -> Vec<SourceMatch> {
         .unwrap_or_default()
 }
 
-/// One entry per chapter number: the feed is ordered by chapter then publish date, so first wins.
+/// MangaDex `/manga?order[updatedAt]=desc&includes[]=cover_art` -> home-feed cards.
+/// MangaDex ids are UUIDs, so `Manga.id` holds a stable hash of the UUID.
+pub fn parse_recent(v: &Value) -> Vec<Manga> {
+    v["data"].as_array().map(|a| a.iter().filter_map(|m| {
+        let id = m["id"].as_str()?;
+        let at = &m["attributes"];
+        let cover = m["relationships"].as_array().and_then(|rs| {
+            rs.iter().find(|r| r["type"].as_str() == Some("cover_art"))
+                .and_then(|r| r["attributes"]["fileName"].as_str())
+                .map(|f| format!("https://uploads.mangadex.org/covers/{id}/{f}.512.jpg"))
+        }).unwrap_or_default();
+        let genres = at["tags"].as_array().map(|ts| ts.iter().filter_map(|t| t["attributes"]["name"]["en"].as_str().map(String::from)).collect()).unwrap_or_default();
+        let status = match at["status"].as_str().unwrap_or("") {
+            "ongoing" => "RELEASING",
+            "completed" => "FINISHED",
+            "hiatus" => "HIATUS",
+            "cancelled" => "CANCELLED",
+            s => s,
+        };
+        let mut h = DefaultHasher::new();
+        id.hash(&mut h);
+        Some(Manga {
+            id: h.finish(),
+            title: pick_title(at)?,
+            title_native: None,
+            cover_url: cover,
+            banner_url: None,
+            year: at["year"].as_u64().map(|y| y as u32),
+            status: status.to_string(),
+            chapters: at["lastChapter"].as_str().and_then(|s| s.parse::<f64>().ok()).map(|n| n as u32),
+            volumes: at["lastVolume"].as_str().and_then(|s| s.parse::<f64>().ok()).map(|n| n as u32).or_else(|| at["volumes"].as_u64().map(|n| n as u32)),
+            description: at["description"]["en"].as_str().unwrap_or_default().to_string(),
+            genres,
+            score: None,
+        })
+    }).collect()).unwrap_or_default()
+}
+
 pub fn parse_feed(v: &Value) -> Vec<Chapter> {
     let mut seen = HashSet::new();
     v["data"]
@@ -151,5 +190,20 @@ mod tests {
         let v: Value = serde_json::from_str(r#"{"baseUrl":"https://h.example","chapter":{"hash":"abc","data":["1-x.jpg","2-y.png"]}}"#).unwrap();
         assert_eq!(parse_at_home(&v).unwrap(), ["https://h.example/data/abc/1-x.jpg", "https://h.example/data/abc/2-y.png"]);
         assert!(parse_at_home(&Value::Null).is_err());
+    }
+
+    #[test]
+    fn recent_fixture_maps_cover_and_status() {
+        let v: Value = serde_json::from_str(r#"{"data":[{
+          "id":"11111111-2222-3333-4444-555555555555","attributes":{"title":{"en":"Akane-banashi"},"status":"ongoing","year":2022,"lastChapter":"10","lastVolume":"2",
+            "tags":[{"attributes":{"name":{"en":"Drama"}}}]},
+          "relationships":[{"type":"cover_art","id":"c","attributes":{"fileName":"abc.jpg"}}]}]}"#).unwrap();
+        let m = parse_recent(&v).remove(0);
+        assert_eq!(m.title, "Akane-banashi");
+        assert_eq!(m.status, "RELEASING");
+        assert_eq!(m.chapters, Some(10));
+        assert_eq!(m.genres, ["Drama"]);
+        assert_eq!(m.cover_url, "https://uploads.mangadex.org/covers/11111111-2222-3333-4444-555555555555/abc.jpg.512.jpg");
+        assert!(parse_recent(&Value::Null).is_empty());
     }
 }
