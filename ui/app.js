@@ -26,7 +26,7 @@ const langName = (c) => {
   if (String(c).toLowerCase() === 'all') return 'All languages';
   try { return DN?.of(String(c).toLowerCase() === 'es-la' ? 'es-419' : c) || c; } catch { return c; } // MangaDex 'es-la' = Latin America
 };
-const SRC = { mangadex: 'MangaDex', bato: 'Bato', eurocomics: 'Eurocomics', suwayomi: 'Suwayomi', mangapill: 'MangaPill', weebcentral: 'WeebCentral', mangakatana: 'MangaKatana', mangaread: 'MangaRead', sushiscan: 'Sushi-Scan' };
+const SRC = { mangadex: 'MangaDex', bato: 'Bato', eurocomics: 'Eurocomics', suwayomi: 'Suwayomi', mangapill: 'MangaPill', weebcentral: 'WeebCentral', mangakatana: 'MangaKatana', mangaread: 'MangaRead', sushiscan: 'Sushi-Scan', leercapitulo: 'LeerCapitulo', mangaoni: 'MangaOni' };
 const narrow = matchMedia('(max-width: 899px)');
 
 const S = {
@@ -413,8 +413,16 @@ function renderSources() {
   const per = {}; // single-language tabs of one source (several Eurocomics series) are told apart by title
   const tabs = sourceTabs(s);
   tabs.forEach((t) => { per[t.src] = (per[t.src] || 0) + 1; });
+  // Sources without the settings language wait in a dropdown; unknown / multi-language ones count as a match.
+  const want = baseLang(S.settings?.lang);
+  const has = (t) => t.idxs.some((i) => { const l = baseLang(s[i].lang); return !l || l === 'all' || l === want; });
+  const draw = (t) => (t.multi ? multiTab(t, per[t.src] > 1) : singleTab(t, per[t.src] > 1));
+  const main = tabs.filter(has), other = tabs.filter((t) => !has(t));
   put(box, !s.length && h('p', { class: 'hint', text: 'No other source has this manga.' }),
-    h('div', { class: 'srcs' }, tabs.map((t) => (t.multi ? multiTab(t, per[t.src] > 1) : singleTab(t, per[t.src] > 1))), cta));
+    h('div', { class: 'srcs' }, main.map(draw), cta),
+    other.length > 0 && !main.length && h('p', { class: 'hint', text: `No source has this manga in ${langName(S.settings?.lang)}.` }),
+    other.length > 0 && h('details', { class: 'fold other-srcs', open: other.some((t) => t.idxs.includes(S.src)) },
+      h('summary', { text: `Other languages (${other.length})` }), h('div', { class: 'srcs' }, other.map(draw))));
 }
 
 // One tab per source and source title; matches that differ only in language share a tab with a language chooser
