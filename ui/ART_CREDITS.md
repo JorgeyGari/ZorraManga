@@ -1,7 +1,9 @@
 # Art credit
 
-Little Witch by sinhpng, OpenGameArt.org, CC0 (public domain; credit not required, given anyway). https://opengameart.org/content/little-witch-0
+Adventure Girl by pzuh, OpenGameArt.org, CC0 (public domain; credit not required, given anyway). https://opengameart.org/content/adventurer-girl-free-sprite
 
-Sheet used, unmodified: `ui/art/little-witch.png` (232x46, 4 frames of 58x46). https://opengameart.org/sites/default/files/little_witch_sheet_58x46_per_frame.png
+Source: `Adventure Girl.zip` (https://opengameart.org/sites/default/files/Adventure%20Girl.zip), 605x604 PNG frames in `png/`.
 
-It is shown at 1x with `image-rendering: pixelated`; CSS `steps(4)` advances the frames in place.
+`ui/art/adventure-girl.png` (1500x1050) is assembled from those frames with ImageMagick: each frame cropped to the shared content box (597x533+8+21), scaled to fit 140x140, aligned to the bottom of a 150x150 cell, 10 columns per row. Rows, top to bottom: idle (10 frames), run (8), jump (10), melee (7), shoot (3), slide (5), dead (10).
+
+CSS `steps(n)` walks one row; each frame count has its own `@keyframes girl-n`. `.girl-dead` is unused by the UI but kept in the sheet for error states.

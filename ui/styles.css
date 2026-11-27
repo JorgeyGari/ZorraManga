@@ -145,13 +145,25 @@ button { cursor: pointer; }
 .hint { color: var(--muted); }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .fetch-chip { display: inline-flex; align-items: center; gap: 10px; padding: 2px 16px 2px 6px; border-radius: 999px; background: var(--surface2); color: var(--text); font-size: 13px; font-weight: 600; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28); }
-/* Little Witch hovers in place: 4 frames of 58x46 at 1x, whole-pixel steps only, so the pixels stay crisp */
-.fetch-track, .fetch-sway { display: block; flex: none; width: 58px; height: 46px; }
-.fetch-sprite { display: block; width: 58px; height: 46px; background: url('art/little-witch.png') 0 0 / 232px 46px no-repeat; image-rendering: pixelated; animation: fetch-step var(--cycle, .7s) steps(4) infinite; animation-delay: var(--start, 0s); }
-.ord-pp .fetch-sprite { animation: fetch-step-pp calc(var(--cycle, .7s) * .75) steps(3) infinite alternate; animation-delay: var(--start, 0s); }
-.flip .fetch-sprite { transform: scaleX(-1); }
-.fl-fast .fetch-sprite { animation-duration: calc(var(--cycle, .7s) * .5); }
-.ord-pp.fl-fast .fetch-sprite { animation-duration: calc(var(--cycle, .7s) * .375); }
+/* Adventure Girl sheet: 10 columns by 7 rows of 150px frames, one row per cycle.
+   --cell is the shown frame size, --row the cycle, --speed a per-chip speed multiplier. */
+.girl { display: block; width: var(--cell, 150px); height: var(--cell, 150px); background: url('art/adventure-girl.png') no-repeat 0 calc(var(--cell, 150px) * var(--row, 0) * -1) / calc(var(--cell, 150px) * 10) calc(var(--cell, 150px) * 7); }
+.girl-idle { --row: 0; animation: girl-10 calc(1s * var(--speed, 1)) steps(10) infinite; }
+.girl-run { --row: 1; animation: girl-8 calc(.8s * var(--speed, 1)) steps(8) infinite; }
+.girl-jump { --row: 2; animation: girl-10 calc(1s * var(--speed, 1)) steps(10) infinite; }
+.girl-melee { --row: 3; animation: girl-7 calc(.9s * var(--speed, 1)) steps(7) infinite; }
+.girl-shoot { --row: 4; animation: girl-3 calc(.6s * var(--speed, 1)) steps(3) infinite; }
+.girl-slide { --row: 5; animation: girl-5 calc(.7s * var(--speed, 1)) steps(5) infinite; }
+.girl-dead { --row: 6; animation: girl-10 1.6s steps(10) 1 forwards; }
+@keyframes girl-3 { to { background-position-x: calc(var(--cell, 150px) * -3); } }
+@keyframes girl-5 { to { background-position-x: calc(var(--cell, 150px) * -5); } }
+@keyframes girl-7 { to { background-position-x: calc(var(--cell, 150px) * -7); } }
+@keyframes girl-8 { to { background-position-x: calc(var(--cell, 150px) * -8); } }
+@keyframes girl-10 { to { background-position-x: calc(var(--cell, 150px) * -10); } }
+.fetch-track, .fetch-sway { display: block; flex: none; width: 60px; height: 60px; }
+.fetch-chip .girl { --cell: 60px; }
+.flip .girl { transform: scaleX(-1); }
+.fl-fast .girl { animation-duration: calc(.8s * var(--speed, 1) * .5); }
 .fl-sway .fetch-sway { animation: fetch-sway .9s step-end 2; }
 .bob-sine .fetch-track { animation: bob-sine var(--bobdur, 1.6s) step-end infinite; }
 .bob-hop .fetch-track { animation: bob-hop 3s step-end infinite; }
@@ -382,32 +394,20 @@ button { cursor: pointer; }
 .check[hidden] { display: none; }
 .p-foot .check { margin-bottom: 10px; }
 .wz-langs { display: flex; gap: 8px; }
-/* first-run setup: Little Witch walks along the trail as the steps advance */
+/* first-run setup: the girl walks along the trail, in a new cycle on every step */
 .wz-backdrop { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 12px; background: rgba(20, 23, 40, .6); }
 .wz-card { width: min(560px, 100%); max-height: calc(100dvh - 24px); overflow-y: auto; padding: 22px 26px; border-radius: 34px; background: var(--panel); box-shadow: 0 24px 60px rgba(10, 12, 28, .5); animation: swap .6s var(--spring); }
 .wz-stage { position: relative; padding-top: 4px; }
-.wz-trail { position: relative; height: 100px; border-bottom: 4px dashed var(--line); }
-.wz-witch { position: absolute; bottom: 4px; width: 116px; height: 92px; }
-.wz-witch .fetch-sprite { transform: scale(2); transform-origin: 0 0; }
-.wz-walker { left: calc(var(--p, 0) * (100% - 116px)); transition: left .9s var(--spring); }
+.wz-trail { position: relative; height: 150px; border-bottom: 4px dashed var(--line); }
+.wz-girl { position: absolute; bottom: 0; }
+.wz-girl .girl { --cell: 165px; }
+.wz-walker { left: calc(var(--p, 0) * (100% - 165px)); transition: left .9s var(--spring); }
 .wz-extra { opacity: 0; transform: translateY(24px); transition: opacity .4s, transform .6s var(--spring); }
 .wz-extra.a { left: 6%; }
 .wz-extra.b { left: 36%; }
 .wz-party .wz-extra { opacity: 1; transform: none; animation: wz-hop .7s var(--spring) infinite alternate; }
 .wz-party .wz-extra.b { animation-delay: .2s; }
 .wz-party .wz-walker { animation: wz-hop .7s var(--spring) .4s infinite alternate; }
-/* one move per step, same sprite: sway, loop-the-loop, U-turn, swoop, pulse */
-.wz-a0 { animation: wz-sway 2s ease-in-out infinite; }
-.wz-a1 { animation: wz-loop 1.1s ease-out 1, wz-bob 1.6s ease-in-out 1.1s infinite; }
-.wz-a2 { animation: wz-turn 2.6s ease-in-out infinite; }
-.wz-a3 { animation: wz-swoop 2s ease-in-out infinite; }
-.wz-a4 { animation: wz-pulse 1.2s ease-in-out infinite; }
-@keyframes wz-sway { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg) translateY(-6px); } }
-@keyframes wz-loop { 0% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-26px) rotate(-180deg); } 100% { transform: translateY(0) rotate(-360deg); } }
-@keyframes wz-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
-@keyframes wz-turn { 0%, 35%, 100% { transform: scaleX(1); } 45%, 85% { transform: scaleX(-1); } }
-@keyframes wz-swoop { 0%, 100% { transform: translateY(0); } 25% { transform: translateY(-22px); } 60% { transform: translateY(10px); } }
-@keyframes wz-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.22); } }
 @keyframes wz-hop { to { transform: translateY(-14px); } }
 .wz-say { margin: 10px 0 0; padding: 8px 16px; border-radius: 18px; background: var(--surface2); font-weight: 600; font-size: 14px; }
 .wz-confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; opacity: 0; }

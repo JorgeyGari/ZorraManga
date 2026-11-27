@@ -16,7 +16,7 @@ const ES = {
   'Telegram': 'Telegram', 'Eurocomics volumes come from a Telegram channel, read with your own account.': 'Los tomos de Eurocomics vienen de un canal de Telegram, leído con tu propia cuenta.',
   'Channel names': 'Nombres de canales', 'One channel or group name per line.': 'Un nombre de canal o grupo por línea.',
   'Suwayomi URL': 'URL de Suwayomi', 'Bato mirror URL': 'URL del espejo de Bato',
-  'Loading mascot Little Witch by sinhpng, CC0.': 'Mascota de carga Little Witch por sinhpng, CC0.', 'Art credits': 'Créditos del arte',
+  'Mascot Adventure Girl by pzuh, CC0.': 'Mascota Adventure Girl por pzuh, CC0.', 'Art credits': 'Créditos del arte',
   'Save settings': 'Guardar ajustes', 'Close': 'Cerrar', 'Settings saved': 'Ajustes guardados', 'New downloads use these options.': 'Las nuevas descargas usan estas opciones.',
   'Settings not saved': 'No se guardaron los ajustes', 'Check that the output folder exists and can be written to': 'Comprueba que la carpeta de destino existe y se puede escribir en ella',
   'Could not open the folder dialog': 'No se pudo abrir el selector de carpetas', 'Try again, or restart the app': 'Inténtalo de nuevo o reinicia la aplicación',

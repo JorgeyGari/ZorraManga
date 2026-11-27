@@ -66,20 +66,19 @@ function fetchChip(kind, label) {
   };
   const text = h('span', { class: 'fetch-text', 'aria-hidden': 'true', text: reduced ? msgs[0] : nextMsg() });
   const el = h('span', { class: 'fetch-chip', role: 'status', 'aria-live': 'polite' },
-    h('span', { class: 'fetch-track', 'aria-hidden': 'true' }, h('span', { class: 'fetch-sway' }, h('span', { class: 'fetch-sprite' }))), text,
+    h('span', { class: 'fetch-track', 'aria-hidden': 'true' }, h('span', { class: 'fetch-sway' }, h('span', { class: 'girl' }))), text,
     h('span', { class: 'sr-only', text: label }));
   if (reduced) return el; // still frame, no timers
 
-  // random look for this chip; every motion is a whole-pixel step
-  const cycle = +rnd(0.5, 0.9).toFixed(2), order = pick(['fwd', 'pp', 'rand']), flip = Math.random() < 0.5, bob = pick(['sine', 'hop', 'still']);
-  const frame = order === 'fwd' ? 0 : Math.floor(Math.random() * 4);
+  // each chip runs one of the girl's cycles, at its own speed and facing
+  const cyc = pick(['idle', 'run', 'jump', 'melee', 'shoot', 'slide']), flip = Math.random() < 0.5, bob = pick(['sine', 'hop', 'still']);
+  const cycle = +rnd(0.8, 1.3).toFixed(2); // speed multiplier over the cycle's base
+  el.querySelector('.girl').classList.add(`girl-${cyc}`);
   el.classList.add(`bob-${bob}`);
-  if (order === 'pp') el.classList.add('ord-pp');
   if (flip) el.classList.add('flip');
-  el.style.setProperty('--cycle', `${cycle}s`);
-  el.style.setProperty('--start', `${-(frame * cycle) / 4}s`);
+  el.style.setProperty('--speed', String(cycle));
   el.style.setProperty('--bobdur', `${rnd(1.2, 2.2).toFixed(1)}s`);
-  Object.assign(el.dataset, { cycle, order, flip, bob, frame });
+  Object.assign(el.dataset, { cycle, cyc, flip, bob });
 
   el._rot = setInterval(() => { text.textContent = nextMsg(); }, 1700);
   const schedule = () => {
@@ -836,7 +835,7 @@ $('#settingsForm').addEventListener('submit', async (e) => {
 
 /* ---------- first-run setup ---------- */
 const SETUP_KEY = 'setupDone';
-const witch = (cls = '') => h('span', { class: `wz-witch ${cls}`, 'aria-hidden': 'true' }, h('span', { class: 'fetch-sprite' }));
+const girl = (cycle, cls = '') => h('span', { class: `wz-girl ${cls}`, 'aria-hidden': 'true' }, h('span', { class: `girl girl-${cycle}` }));
 function openWizard() {
   if ($('#wizard')) return;
   const opener = document.activeElement;
@@ -852,37 +851,37 @@ function openWizard() {
   const langs = (LANGS.includes(w.lang) ? LANGS : [w.lang, ...LANGS]).map((l) => [l, langName(l)]);
   const devs = [['', 'A phone, tablet or computer (no changes)'], ...S.devices.map((d) => [d.id, `${d.name} (${d.width} by ${d.height})`])];
   const steps = [
-    { title: 'Welcome!', say: 'Hi! I will help you set things up. It takes about a minute.',
+    { title: 'Welcome!', cycle: 'idle', say: 'Hi! I will help you set things up. It takes about a minute.',
       body: () => [h('p', { text: 'Manga tui finds a manga, lets you pick chapters, and saves them as files for your e-reader or any comic app. I will ask a few quick questions. You can change every answer later in Settings.' }),
         h('div', { class: 'wz-langs', role: 'group', 'aria-label': 'Language' }, [['en', 'English'], ['es', 'Español']].map(([l, name]) => h('button', {
           type: 'button', class: 'pill small ' + (uiLang() === l ? 'primary' : 'ghost'), lang: l, text: name, 'aria-pressed': String(uiLang() === l),
           onclick: () => { setUiLang(l); w.lang = l; render(); },
         })))] },
-    { title: 'Where should downloads go?', say: 'Pick a folder you can find again, like Documents.', ok: () => !!w.outputDir,
+    { title: 'Where should downloads go?', cycle: 'run', say: 'Pick a folder you can find again, like Documents.', ok: () => !!w.outputDir,
       body: () => { folderIn.value = w.outputDir; return h('div', { class: 'pathrow' }, folderIn, h('button', { type: 'button', class: 'pill primary', text: 'Choose folder', onclick: async () => {
         try { const dir = await invoke('pick_folder'); if (dir) { w.outputDir = dir; folderIn.value = dir; render(); } } catch (e) { fail('Could not open the folder dialog', String(e), 'Try again, or restart the app'); }
       } })); } },
-    { title: 'What do you read on?', say: 'Kobo readers get pages sized to fit their screen.',
+    { title: 'What do you read on?', cycle: 'jump', say: 'Kobo readers get pages sized to fit their screen.',
       body: () => [sel('device', devs), h('p', { class: 'hint', text: 'Not sure? Keep the first choice. Pages stay as they are.' })] },
-    { title: 'Which language do you read in?', say: 'I will look for chapters in this language first.',
+    { title: 'Which language do you read in?', cycle: 'melee', say: 'I will look for chapters in this language first.',
       body: () => [sel('lang', langs), h('p', { class: 'hint', text: 'Some manga are missing in some languages. You can switch per series later.' })] },
-    { title: 'How do you like to read?', say: 'This decides which way the pages turn.',
+    { title: 'How do you like to read?', cycle: 'shoot', say: 'This decides which way the pages turn.',
       body: () => h('div', { class: 'wz-opts', role: 'radiogroup', 'aria-labelledby': 'wzTitle' }, RTL.map(([v, t, d]) => h('label', { class: 'wz-opt' },
         h('input', { type: 'radio', name: 'wzrtl', checked: w.rtl === v, onchange: () => { w.rtl = v; } }), h('span', {}, h('strong', { text: t }), h('small', { text: d }))))) },
-    { title: 'One book or many files?', say: 'Do you want your chapters together in one book?',
+    { title: 'One book or many files?', cycle: 'slide', say: 'Do you want your chapters together in one book?',
       body: () => [h('p', { text: 'When you download several chapters at once, I can save them in a single book.' }), h('div', { class: 'wz-opts', role: 'radiogroup', 'aria-labelledby': 'wzTitle' },
         [[false, 'One file per chapter', 'Easy to read one by one, and to delete or share a single chapter.'], [true, 'One single book', 'All the chapters you pick go into one file, in reading order.']].map(([v, t, d]) => h('label', { class: 'wz-opt' },
           h('input', { type: 'radio', name: 'wzpack', checked: w.pack === v, onchange: () => { w.pack = v; } }), h('span', {}, h('strong', { text: t }), h('small', { text: d })))))] },
-    { title: 'All set!', say: 'Yay! Go find something good to read.', party: true,
+    { title: 'All set!', cycle: 'jump', say: 'Yay! Go find something good to read.', party: true,
       body: () => h('ul', { class: 'wz-sum' }, [
         ['Save to', w.outputDir || 'Not chosen'], ['Device', devs.find(([v]) => v === w.device)?.[1] || w.device],
         ['Language', langName(w.lang)], ['Reading', RTL.find(([v]) => v === w.rtl)[1]], ['Chapters saved as', w.pack ? 'One single book' : 'One file per chapter'],
       ].map(([k, v]) => h('li', {}, h('span', { class: 'hint', text: k }), h('strong', { text: v })))) },
   ];
   const say = h('p', { class: 'wz-say', 'aria-live': 'polite' });
-  const walker = witch('wz-walker');
+  const walker = girl('idle', 'wz-walker');
   const confetti = Array.from({ length: 14 }, (_, n) => h('i', { style: `--x:${(n * 7.3) % 100}%;--d:${(n % 5) * .25}s;--c:${['#FF8FB1', '#FFD772', '#3FC1C9', '#8261FF'][n % 4]}` }));
-  const stage = h('div', { class: 'wz-stage' }, h('div', { class: 'wz-trail' }, witch('wz-extra a'), witch('wz-extra b'), walker), h('div', { class: 'wz-confetti', 'aria-hidden': 'true' }, confetti), say);
+  const stage = h('div', { class: 'wz-stage' }, h('div', { class: 'wz-trail' }, girl('run', 'wz-extra a'), girl('melee', 'wz-extra b'), walker), h('div', { class: 'wz-confetti', 'aria-hidden': 'true' }, confetti), say);
   const title = h('h2', { id: 'wzTitle', tabindex: '-1' });
   const body = h('div', { class: 'wz-body' });
   const dots = h('div', { class: 'wz-dots', 'aria-hidden': 'true' }, steps.map(() => h('i')));
@@ -894,7 +893,7 @@ function openWizard() {
   function render(focus) {
     const st = steps[w.i];
     walker.style.setProperty('--p', w.i / (steps.length - 1));
-    walker.className = `wz-witch wz-walker wz-a${Math.min(w.i, 4)}`; // a different move on every step
+    walker.firstChild.className = `girl girl-${st.cycle}`; // a different cycle on every step
     card.classList.toggle('wz-party', !!st.party);
     say.textContent = st.say;
     title.textContent = st.title;
