@@ -1,9 +1,11 @@
 mod bato;
 pub mod eurocomics;
 mod html;
+mod leercapitulo;
 mod madara;
 pub mod mangadex;
 mod mangakatana;
+mod mangaoni;
 mod mangapill;
 mod mangastream;
 mod suwayomi;
@@ -46,6 +48,8 @@ pub fn all(c: &reqwest::Client, s: &Settings, euro: &eurocomics::Eurocomics) -> 
         Box::new(mangapill::Mangapill::new(c.clone())),
         Box::new(weebcentral::WeebCentral::new(c.clone())),
         Box::new(mangakatana::MangaKatana::new(c.clone())),
+        Box::new(leercapitulo::LeerCapitulo::new(c.clone())),
+        Box::new(mangaoni::MangaOni::new(c.clone())),
         Box::new(euro.clone()),
     ];
     v.extend(madara::SITES.iter().map(|&site| Box::new(madara::Madara::new(c.clone(), site)) as Box<dyn Source>));
@@ -107,6 +111,8 @@ mod tests {
             Box::new(mangapill::Mangapill::new(c.clone())),
             Box::new(weebcentral::WeebCentral::new(c.clone())),
             Box::new(mangakatana::MangaKatana::new(c.clone())),
+            Box::new(leercapitulo::LeerCapitulo::new(c.clone())),
+            Box::new(mangaoni::MangaOni::new(c.clone())),
         ];
         v.extend(madara::SITES.iter().map(|&s| Box::new(madara::Madara::new(c.clone(), s)) as Box<dyn Source>));
         v.extend(mangastream::SITES.iter().map(|&s| Box::new(mangastream::MangaStream::new(c.clone(), s)) as Box<dyn Source>));
@@ -122,13 +128,13 @@ mod tests {
                 Err(e) => { println!("{}: CHAPTERS ERR {e}", s.id()); continue; }
             };
             sort_chapters(&mut ch);
-            let Some(c0) = ch.first() else { println!("{}: {} hits, {:?}, 0 chapters", s.id(), m.len(), first.title); continue };
+            let Some(c0) = ch.last() else { println!("{}: {} hits, {:?}, 0 chapters", s.id(), m.len(), first.title); continue };
             let pages = s.pages(&c0.id).await;
             let img = match pages.as_ref().ok().and_then(|p| p.first()) {
                 Some(u) => crate::http::get_bytes(&c, u, s.referer()).await.map(|b| format!("{}B image={}", b.len(), image::guess_format(&b).is_ok())).map_err(|e| format!("{e} {u}")),
                 None => Err("no pages".into()),
             };
-            println!("{}: {} hits ({:?}, {}), {} chapters (first {:?}), {} pages, first page: {:?}", s.id(), m.len(), first.title, first.lang, ch.len(), c0.number, pages.map(|p| p.len()).unwrap_or(0), img);
+            println!("{}: {} hits ({:?}, {}), {} chapters (last {:?}), {} pages, first page: {:?}", s.id(), m.len(), first.title, first.lang, ch.len(), c0.number, pages.map(|p| p.len()).unwrap_or(0), img);
         }
     }
 }
