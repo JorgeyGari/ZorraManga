@@ -1,0 +1,14 @@
+[workspace]
+members = ["src-tauri"]
+resolver = "2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+
+# `cargo tauri dev` / `cargo test`: unoptimised image and crypto code is 10-50x slower.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

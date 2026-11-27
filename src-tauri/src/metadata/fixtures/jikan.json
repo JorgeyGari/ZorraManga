@@ -1,0 +1,13 @@
+{"data":[{"mal_id":2,"url":"https://myanimelist.net/manga/2/Berserk",
+"images":{"jpg":{"image_url":"https://cdn.myanimelist.net/images/manga/1/157897.jpg","large_image_url":"https://cdn.myanimelist.net/images/manga/1/157897l.jpg"}},
+"title":"Berserk","title_english":null,"title_japanese":"ベルセルク",
+"titles":[{"type":"Default","title":"Berserk"},{"type":"Japanese","title":"ベルセルク"},{"type":"Synonym","title":"Berserk Max"}],
+"type":"Manga","chapters":null,"volumes":null,"status":"Publishing","publishing":true,
+"published":{"from":"1989-08-25T00:00:00+00:00","to":null,"prop":{"from":{"day":25,"month":8,"year":1989}}},
+"score":9.47,"synopsis":"Guts, a former mercenary now known as the \"Black Swordsman,\" is out for revenge.\n\n[Written by MAL Rewrite]",
+"authors":[{"mal_id":1868,"type":"people","name":"Miura, Kentarou"},{"mal_id":99,"type":"people","name":"Studio Gaga"}],
+"serializations":[{"mal_id":2,"name":"Young Animal"}],
+"genres":[{"mal_id":1,"name":"Action"},{"mal_id":8,"name":"Drama"}],
+"explicit_genres":[],
+"themes":[{"mal_id":6,"name":"Gore"},{"mal_id":58,"name":"Mythology"}],
+"demographics":[{"mal_id":41,"name":"Seinen"}]}]}
