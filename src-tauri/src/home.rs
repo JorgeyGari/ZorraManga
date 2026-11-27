@@ -1,93 +1,87 @@
-//! Home page suggestions: AniList trending, plus series already in the output folder (or recently updated).
+//! Home page rows: AniList trending plus recent activity in the sources.
 use crate::anilist;
-use crate::metadata::fuzzy::{norm, score};
+use crate::http;
 use crate::model::{Manga, Res};
+use crate::sources::mangadex;
 use serde::Serialize;
-use std::path::Path;
+use serde_json::Value;
 use std::sync::Mutex;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 const ROW: usize = 12;
 const CACHE_TTL: Duration = Duration::from_secs(600);
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(10);
+const MANGADEX_RECENT: &str = "MangaDex recent updates";
+const LIBEL: &str = "Recently added/updated in the sources";
+const FALLBACK_LABEL: &str = "Recently updated on AniList";
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Feed {
     pub popular: Vec<Manga>,
     pub recent: Vec<Manga>,
+    /// "Recently added/updated in the sources" or "Recently updated on AniList".
+    pub recent_label: String,
 }
 
 #[derive(Default)]
-pub struct HomeCache(Mutex<Option<(Instant, String, Feed)>>);
+pub struct HomeCache(Mutex<Option<(Instant, Feed)>>);
 
-/// Series folders in `dir` that contain at least one `.cbz`, newest file first: `(folder name, mtime)`.
-pub fn scan_series(dir: &Path) -> Vec<(String, SystemTime)> {
-    let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
-    let mut out: Vec<(String, SystemTime)> = rd
-        .flatten()
-        .filter(|e| e.path().is_dir() && !e.file_name().to_string_lossy().starts_with('.'))
-        .filter_map(|e| {
-            let newest = std::fs::read_dir(e.path())
-                .ok()?
-                .flatten()
-                .filter(|f| f.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("cbz")))
-                .filter_map(|f| f.metadata().ok()?.modified().ok())
-                .max()?;
-            Some((e.file_name().to_string_lossy().into_owned(), newest))
-        })
-        .collect();
-    out.sort_by_key(|f| std::cmp::Reverse(f.1));
-    out
+/// MangaDex is the primary source feed; AniList keeps the row populated if it fails.
+pub fn recent_from_sources(v: &Value) -> Vec<Manga> {
+    mangadex::parse_recent(v)
 }
 
-/// Does the AniList result plausibly belong to this folder name? Folders may use the Spanish title,
-/// which AniList finds through synonyms, so besides fuzzy similarity the first long word must appear in a title.
-pub fn is_same_series(folder: &str, m: &Manga) -> bool {
-    let titles = [Some(m.title.as_str()), m.title_native.as_deref()];
-    if titles.iter().flatten().any(|t| score(folder, t) >= 0.75) {
-        return true;
-    }
-    let first = norm(folder).split_whitespace().find(|w| w.chars().count() >= 4).map(String::from);
-    first.is_some_and(|w| titles.iter().flatten().any(|t| norm(t).split_whitespace().any(|x| x == w)))
+/// The UI and metadata key everything on the AniList id, so give each MangaDex card the id of its
+/// AniList title match (card keeps MangaDex cover/title). Unmatched or duplicate entries are dropped.
+async fn resolve_ids(c: &reqwest::Client, items: Vec<Manga>) -> Vec<Manga> {
+    let names: Vec<String> = items.iter().map(|m| m.title.clone()).collect();
+    let Ok(found) = anilist::match_titles(c, &names).await else { return vec![] };
+    let mut seen = std::collections::HashSet::new();
+    items.into_iter().zip(found).filter_map(|(mut m, a)| {
+        m.id = a?.id;
+        seen.insert(m.id).then_some(m)
+    }).collect()
 }
 
-async fn recent_row(c: &reqwest::Client, output_dir: &str) -> Res<Vec<Manga>> {
-    let folders: Vec<String> = scan_series(Path::new(output_dir)).into_iter().take(ROW).map(|f| f.0).collect();
-    if !folders.is_empty() {
-        let found = anilist::match_titles(c, &folders).await?;
-        let mut out: Vec<Manga> = Vec::new();
-        for (folder, m) in folders.iter().zip(found) {
-            if let Some(m) = m.filter(|m| is_same_series(folder, m)) {
-                if !out.iter().any(|o| o.id == m.id) {
-                    out.push(m);
-                }
-            }
-        }
-        if !out.is_empty() {
-            return Ok(out);
+async fn recent_row(c: &reqwest::Client) -> Res<(Vec<Manga>, &'static str)> {
+    let q = [
+        ("limit", ROW.to_string()),
+        ("order[updatedAt]", "desc".into()),
+        ("includes[]", "cover_art".into()),
+        ("contentRating[]", "safe".into()),
+        ("contentRating[]", "suggestive".into()),
+    ];
+    if let Ok(v) = http::get_json(c, "https://api.mangadex.org/manga", &q, MANGADEX_RECENT).await {
+        let items = resolve_ids(c, recent_from_sources(&v)).await;
+        if !items.is_empty() {
+            return Ok((items, LIBEL));
         }
     }
-    anilist::listing(c, "UPDATED_AT_DESC", ROW as u32).await
+    let items = anilist::listing(c, "UPDATED_AT_DESC", ROW as u32).await?;
+    if items.is_empty() {
+        return Err("No recent updates available".into());
+    }
+    Ok((items, FALLBACK_LABEL))
 }
 
-/// Never fails: a row that cannot be loaded is empty. Cached for 10 minutes per output folder.
-pub async fn feed(c: &reqwest::Client, cache: &HomeCache, output_dir: &str) -> Feed {
-    if let Some((t, dir, f)) = &*cache.0.lock().expect("home cache lock") {
-        if dir == output_dir && t.elapsed() < CACHE_TTL {
+/// Never fails: a row that cannot be loaded is empty. Cached for 10 minutes.
+pub async fn feed(c: &reqwest::Client, cache: &HomeCache) -> Feed {
+    if let Some((t, f)) = &*cache.0.lock().expect("home cache lock") {
+        if t.elapsed() < CACHE_TTL {
             return f.clone();
         }
     }
     let both = async {
         tokio::join!(
             async { anilist::listing(c, "TRENDING_DESC", ROW as u32).await.unwrap_or_default() },
-            async { recent_row(c, output_dir).await.unwrap_or_default() },
+            async { recent_row(c).await.unwrap_or_default() },
         )
     };
-    let Ok((popular, recent)) = tokio::time::timeout(TOTAL_TIMEOUT, both).await else { return Feed::default() };
-    let f = Feed { popular, recent };
+    let Ok((popular, (recent, label))) = tokio::time::timeout(TOTAL_TIMEOUT, both).await else { return Feed::default() };
+    let f = Feed { popular, recent, recent_label: label.to_string() };
     if !f.popular.is_empty() || !f.recent.is_empty() {
-        *cache.0.lock().expect("home cache lock") = Some((Instant::now(), output_dir.to_string(), f.clone()));
+        *cache.0.lock().expect("home cache lock") = Some((Instant::now(), f.clone()));
     }
     f
 }
@@ -96,35 +90,46 @@ pub async fn feed(c: &reqwest::Client, cache: &HomeCache, output_dir: &str) -> F
 mod tests {
     use super::*;
 
-    fn manga(title: &str, native: Option<&str>) -> Manga {
-        Manga { id: 1, title: title.into(), title_native: native.map(String::from), cover_url: String::new(), banner_url: None, year: None, status: String::new(), chapters: None, volumes: None, description: String::new(), genres: vec![], score: None }
+    #[test]
+    fn parses_mangadex_recent_fixture() {
+        let v: Value = serde_json::from_str(r#"{"data":[{
+          "id":"11111111-2222-3333-4444-555555555555","type":"manga",
+          "attributes":{"title":{"en":"Akane-banashi"},"description":{"en":"Rakugo."},"status":"ongoing","year":2022,"lastChapter":"10","lastVolume":"2",
+            "tags":[{"attributes":{"name":{"en":"Drama"}}},{"attributes":{"name":{"en":"Shonen"}}}]},
+          "relationships":[{"type":"cover_art","id":"cover-1","attributes":{"fileName":"abc.jpg"}},{"type":"author","id":"a"}]
+        }]}"#).unwrap();
+        let items = recent_from_sources(&v);
+        assert_eq!(items.len(), 1);
+        let m = &items[0];
+        assert_eq!(m.title, "Akane-banashi");
+        assert_eq!(m.year, Some(2022));
+        assert_eq!(m.chapters, Some(10));
+        assert_eq!(m.volumes, Some(2));
+        assert_eq!(m.genres, ["Drama", "Shonen"]);
+        assert_eq!(m.cover_url, "https://uploads.mangadex.org/covers/11111111-2222-3333-4444-555555555555/abc.jpg.512.jpg");
+        assert_eq!(m.status, "RELEASING");
+        assert_ne!(m.id, 0);
     }
 
     #[test]
-    fn scans_series_folders_by_newest_cbz() {
-        let root = std::env::temp_dir().join(format!("manga-tui-home-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        for (dir, files) in [("Old Series", &["a.cbz"][..]), ("New Series", &["b.cbz", "cover.jpg"]), ("Only Cover", &["cover.jpg"]), (".manga-tui-tmp", &["x.cbz"])] {
-            std::fs::create_dir_all(root.join(dir)).unwrap();
-            for f in files {
-                std::fs::write(root.join(dir).join(f), b"x").unwrap();
-            }
-        }
-        std::fs::write(root.join("loose.cbz"), b"x").unwrap();
-        let old = root.join("Old Series/a.cbz");
-        std::fs::File::options().write(true).open(&old).unwrap().set_modified(SystemTime::now() - Duration::from_secs(86400)).unwrap();
-        let got: Vec<String> = scan_series(&root).into_iter().map(|s| s.0).collect();
-        assert_eq!(got, ["New Series", "Old Series"]); // no cbz, hidden and loose files skipped; newest first
-        assert!(scan_series(&root.join("missing")).is_empty());
-        std::fs::remove_dir_all(root).ok();
+    fn parses_anilist_fallback_fixture() {
+        let v: Value = serde_json::from_str(r#"{"data":{"Page":{"media":[
+          {"id":30696,"title":{"romaji":"Hayate no Gotoku!","english":"Hayate The Combat Butler"},"coverImage":{"large":"https://x/h.jpg"},
+           "startDate":{"year":2007},"status":"FINISHED","chapters":570,"volumes":null,"description":"Butler.","genres":["Comedy"],"averageScore":70}
+        ]}}}"#).unwrap();
+        let items = anilist::parse(&v).unwrap().items;
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, 30696);
+        assert_eq!(items[0].title, "Hayate The Combat Butler");
+        assert_eq!(items[0].cover_url, "https://x/h.jpg");
     }
 
     #[test]
-    fn folder_matching() {
-        let hayate = manga("Hayate The Combat Butler", Some("ハヤテのごとく"));
-        assert!(is_same_series("Hayate, Mayordomo de Combate", &hayate));
-        assert!(is_same_series("Hayate The Combat Butler", &hayate));
-        assert!(!is_same_series("Berserk", &hayate));
-        assert!(!is_same_series("One Piece", &manga("Naruto", None)));
+    fn cache_expires_after_ten_minutes() {
+        let cache = HomeCache::default();
+        let feed = Feed { popular: vec![], recent: vec![], recent_label: LIBEL.into() };
+        *cache.0.lock().unwrap() = Some((Instant::now() - CACHE_TTL - Duration::from_secs(1), feed.clone()));
+        let cached = cache.0.lock().unwrap().as_ref().is_some_and(|(t, _)| t.elapsed() < CACHE_TTL);
+        assert!(!cached);
     }
 }

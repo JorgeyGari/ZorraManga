@@ -27,7 +27,7 @@ cargo clippy --all-targets
 
 `search_manga`, `home_feed`, `find_sources`, `list_chapters`, `get_metadata`, `start_download`, `cancel_download`, `list_devices`, `pick_folder`, `get_settings`, `set_settings`, `tg_status`, `tg_set_credentials`, `tg_send_code`, `tg_submit_code`, `tg_submit_password`, `tg_logout`; event `download-progress`.
 
-`home_feed() -> { popular: [Manga], recent: [Manga] }`: `popular` is AniList trending; `recent` is the series folders in `outputDir` (newest `.cbz` first) matched to AniList, or AniList "recently updated" when nothing local matches. One request per row, 10 s cap, cached 10 minutes, never fails (empty rows).
+`home_feed() -> { popular: [Manga], recent: [Manga], recentLabel: String }`: `popular` is AniList trending; `recent` is MangaDex's `order[updatedAt]=desc` feed (cover art included), falling back to AniList `UPDATED_AT_DESC`. `recentLabel` says which row is shown: "Recently added/updated in the sources" or "Recently updated on AniList". It does not scan `outputDir`. Telegram is not used for this row (server-side newest-post lookup would need a full channel scan). One request per row, 10 s cap, cached 10 minutes, never fails (empty rows).
 
 ## Layout
 
