@@ -311,8 +311,26 @@ fn kobo_opts(job: &Job) -> Option<Opts> {
     kobo::find_device(&s.device).map(|d| Opts { width: d.width, height: d.height, grayscale: s.grayscale, split: s.split_spreads, crop: s.crop_margins, rtl: job.rtl(), quality: 85 })
 }
 
+/// Processes extracted pages on up to one blocking task per core; results come back in page order
+/// (`buffered`), and at most that many decoded pages live in memory.
+fn page_stream(pages: Vec<PathBuf>, opts: Option<Opts>) -> impl futures_util::Stream<Item = Result<Res<Vec<Vec<u8>>>, tokio::task::JoinError>> {
+    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 8);
+    stream::iter(pages.into_iter().enumerate().map(move |(i, p)| {
+        let opts = opts.clone();
+        tokio::task::spawn_blocking(move || -> Res<Vec<Vec<u8>>> {
+            let bytes = crate::timing::time("page read", || std::fs::read(&p)).map_err(|e| format!("Cannot read an extracted page: {e}"))?;
+            match opts {
+                Some(o) => kobo::process_page(&bytes, &o, i > 0), // page 1 is the cover: never split
+                None => Ok(vec![bytes]),
+            }
+        })
+    }))
+    .buffered(workers)
+}
+
 /// Volume sources: download one archive, normalise it (any container, images only) and rebuild a Kobo CBZ.
 async fn one_volume(job: &Job, source: &dyn Source, ch: &Chapter, dir: &Path, emit: &(impl Fn(Progress) + Sync)) -> Res<Option<String>> {
+    let wall = std::time::Instant::now();
     let tmp = TempDir::create(Path::new(&job.settings.output_dir), &format!("{}-{}", job.id, ch.id))?;
     let archive = tmp.0.join("download.bin");
     let send = |state: &'static str, done: u32, total: u32, unit: &'static str, bytes: Option<(u64, u64)>| {
@@ -331,41 +349,36 @@ async fn one_volume(job: &Job, source: &dyn Source, ch: &Chapter, dir: &Path, em
             send("downloading", pct, 100, "percent", Some((got, total)));
         }
     };
+    let t = std::time::Instant::now();
     if !source.fetch_archive(&ch.id, &archive, &progress, &job.cancel).await? {
         return Ok(None);
     }
+    crate::timing::add("telegram download", t.elapsed(), std::fs::metadata(&archive).map(|m| m.len()).unwrap_or(0));
     send("packing", 0, 0, "pages", None);
     let (a, w) = (archive.clone(), tmp.0.clone());
+    let t = std::time::Instant::now();
     let pages = tokio::task::spawn_blocking(move || crate::archive::extract_pages(&a, &w)).await.map_err(|e| e.to_string())??;
+    crate::timing::add("extract", t.elapsed(), std::fs::metadata(&archive).map(|m| m.len()).unwrap_or(0));
     let total = pages.len() as u32;
     std::fs::create_dir_all(dir).map_err(|e| format!("Cannot create {}: {e}", dir.display()))?;
     let path = dir.join(crate::sources::eurocomics::volume_file_name(&job.meta.title, &ch.number));
     let mut cbz = CbzWriter::create(&path)?;
     let opts = kobo_opts(job);
-    let mut results = stream::iter(pages.into_iter().enumerate().map(|(i, p)| {
-        let opts = opts.clone();
-        tokio::task::spawn_blocking(move || -> Res<Vec<Vec<u8>>> {
-            let bytes = std::fs::read(&p).map_err(|e| format!("Cannot read an extracted page: {e}"))?;
-            match opts {
-                Some(o) => kobo::process_page(&bytes, &o, i > 0), // page 1 is the cover: never split
-                None => Ok(vec![bytes]),
-            }
-        })
-    }))
-    .buffered(PAGE_CONCURRENCY);
+    let mut results = page_stream(pages, opts);
     let mut n = 0;
     while let Some(r) = results.next().await {
         if job.cancel.load(Ordering::Relaxed) {
             return Ok(None);
         }
         for page in r.map_err(|e| e.to_string())?? {
-            cbz.add_page(&page)?;
+            crate::timing::time("cbz write", || cbz.add_page(&page))?;
         }
         n += 1;
         send("packing", n, total, "pages", None);
     }
     let xml = build_info(&job.meta, ch, &job.settings, job.rtl(), true, cbz.pages());
     cbz.finish(&xml)?;
+    crate::timing::report(&format!("volume {} ({} pages)", ch.number, total), wall.elapsed());
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
@@ -430,5 +443,24 @@ mod tests {
         assert_eq!(names, ["0001.png", "0002.jpg", "ComicInfo.xml"]);
         assert!(!p.with_extension("cbz.part").exists());
         std::fs::remove_file(p).ok();
+    }
+
+    #[tokio::test]
+    async fn parallel_pages_match_sequential_in_order() {
+        let dir = std::env::temp_dir().join(format!("manga-tui-pages-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let files: Vec<PathBuf> = (0..12u32).map(|i| {
+            let (w, h) = if i == 5 { (300, 200) } else { (200 + i * 7, 300) }; // page 5 is a spread: splits in two
+            let img = image::RgbImage::from_fn(w, h, |x, y| image::Rgb([(x * 3 + i) as u8, (y + i * 20) as u8, (i * 17) as u8]));
+            let p = dir.join(format!("{i:02}.png"));
+            image::DynamicImage::ImageRgb8(img).save(&p).unwrap();
+            p
+        }).collect();
+        let o = Opts { width: 100, height: 150, grayscale: true, split: true, crop: false, rtl: false, quality: 85 };
+        let seq: Vec<Vec<Vec<u8>>> = files.iter().enumerate().map(|(i, p)| kobo::process_page(&std::fs::read(p).unwrap(), &o, i > 0).unwrap()).collect();
+        let par: Vec<Vec<Vec<u8>>> = page_stream(files, Some(o)).map(|r| r.unwrap().unwrap()).collect().await;
+        assert_eq!(seq.iter().map(Vec::len).sum::<usize>(), 13);
+        assert_eq!(seq, par);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

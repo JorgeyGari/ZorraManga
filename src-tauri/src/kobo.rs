@@ -82,12 +82,12 @@ fn fit(im: &DynamicImage, o: &Opts) -> DynamicImage {
     let nh = ((ih as f64 * s).round() as u32).clamp(1, o.height);
     let (x, y) = (((o.width - nw) / 2) as i64, ((o.height - nh) / 2) as i64);
     if o.grayscale {
-        let small = imageops::resize(&im.to_luma8(), nw, nh, FilterType::Lanczos3);
+        let small = imageops::resize(&im.to_luma8(), nw, nh, FilterType::Triangle);
         let mut canvas = GrayImage::from_pixel(o.width, o.height, Luma([255]));
         imageops::overlay(&mut canvas, &small, x, y);
         DynamicImage::ImageLuma8(canvas)
     } else {
-        let small = imageops::resize(&im.to_rgb8(), nw, nh, FilterType::Lanczos3);
+        let small = imageops::resize(&im.to_rgb8(), nw, nh, FilterType::Triangle);
         let mut canvas = RgbImage::from_pixel(o.width, o.height, Rgb([255, 255, 255]));
         imageops::overlay(&mut canvas, &small, x, y);
         DynamicImage::ImageRgb8(canvas)
@@ -95,9 +95,11 @@ fn fit(im: &DynamicImage, o: &Opts) -> DynamicImage {
 }
 
 fn jpeg(im: &DynamicImage, quality: u8) -> Res<Vec<u8>> {
-    let mut buf = Vec::new();
-    JpegEncoder::new_with_quality(&mut buf, quality).encode_image(im).map_err(|e| format!("JPEG encode failed: {e}"))?;
-    Ok(buf)
+    crate::timing::time("page jpeg encode", || {
+        let mut buf = Vec::new();
+        JpegEncoder::new_with_quality(&mut buf, quality).encode_image(im).map_err(|e| format!("JPEG encode failed: {e}"))?;
+        Ok(buf)
+    })
 }
 
 /// Re-encode any supported image as JPEG (used for the series cover).
@@ -109,14 +111,16 @@ pub fn to_jpeg(data: &[u8]) -> Res<Vec<u8>> {
 /// Source image bytes -> JPEG pages (two when a landscape spread is split).
 pub fn process_page(data: &[u8], o: &Opts, allow_split: bool) -> Res<Vec<Vec<u8>>> {
     let bad = |e: image::ImageError| format!("Could not decode a page image ({e}); the source may have served a broken or unsupported file.");
+    let t = std::time::Instant::now();
     let mut dec = ImageReader::new(Cursor::new(data)).with_guessed_format().map_err(|e| e.to_string())?.into_decoder().map_err(bad)?;
     let orientation = dec.orientation().ok();
     let mut im = DynamicImage::from_decoder(dec).map_err(bad)?;
     if let Some(or) = orientation {
         im.apply_orientation(or);
     }
+    crate::timing::add("page decode", t.elapsed(), data.len() as u64);
     if o.crop {
-        im = crop_margins(&im);
+        im = crate::timing::time("page crop", || crop_margins(&im));
     }
     let (w, h) = im.dimensions();
     if o.split && allow_split && w > h {
@@ -125,9 +129,9 @@ pub fn process_page(data: &[u8], o: &Opts, allow_split: bool) -> Res<Vec<Vec<u8>
         if o.rtl {
             parts.reverse();
         }
-        return parts.iter().map(|p| jpeg(&fit(p, o), o.quality)).collect();
+        return parts.iter().map(|p| jpeg(&crate::timing::time("page resize+gray", || fit(p, o)), o.quality)).collect();
     }
-    Ok(vec![jpeg(&fit(&im, o), o.quality)?])
+    Ok(vec![jpeg(&crate::timing::time("page resize+gray", || fit(&im, o)), o.quality)?])
 }
 
 #[cfg(test)]
