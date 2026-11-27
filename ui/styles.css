@@ -82,8 +82,8 @@ button { cursor: pointer; }
 .tile .art { display: block; position: relative; aspect-ratio: 2 / 3; }
 /* 3D book: three-quarter view at rest, cover facing front on hover/focus */
 .tile .book { display: block; padding: 0 10px; perspective: 700px; }
-.book .art { transform-style: preserve-3d; transform: rotateY(32deg); transition: transform .6s var(--spring); }
-.tile:hover .book .art, .tile:focus-visible .book .art { transform: rotateY(0deg); }
+.book .art { transform-style: preserve-3d; transform: perspective(700px) rotateY(32deg); transition: transform .6s var(--spring); }
+.tile:hover .book .art, .tile:focus-visible .book .art { transform: perspective(700px) rotateY(0deg); }
 .book .art .cover { border-radius: 2px 7px 7px 2px; overflow: hidden; box-shadow: var(--shadow); }
 .book .art::before { content: ''; position: absolute; top: 0; left: 0; width: 14px; height: 100%; border-radius: 2px 0 0 2px; background: linear-gradient(90deg, #15151c, #3a3a48); transform-origin: left; transform: rotateY(90deg); }
 .book .art::after { content: ''; position: absolute; top: 2px; right: 0; width: 12px; height: calc(100% - 4px); background: repeating-linear-gradient(0deg, #f3ecd9 0 2px, #cfc6ae 2px 3px); transform-origin: right; transform: rotateY(-90deg); }
