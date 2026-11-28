@@ -79,6 +79,9 @@ pub struct Settings {
     /// Spanish downloads take ListadoManga data before AniList/MyAnimeList.
     #[serde(default = "yes")]
     pub prefer_listado_manga: bool,
+    /// Page-based downloads: put all selected chapters into one `.cbz` instead of one file per chapter.
+    #[serde(default)]
+    pub pack_single: bool,
 }
 
 fn yes() -> bool {
