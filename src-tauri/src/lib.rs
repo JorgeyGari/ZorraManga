@@ -138,11 +138,15 @@ async fn get_metadata(state: State<'_, AppState>, manga: Manga, lang: Option<Str
 }
 
 #[tauri::command]
-async fn start_download(app: tauri::AppHandle, state: State<'_, AppState>, manga: Manga, source: String, source_id: String, chapter_ids: Vec<String>, lang: Option<String>) -> Res<String> {
+async fn start_download(app: tauri::AppHandle, state: State<'_, AppState>, manga: Manga, source: String, source_id: String, chapter_ids: Vec<String>, lang: Option<String>, pack: Option<bool>) -> Res<String> {
     let mut settings = state.settings();
     // The language picked in the download panel: chapters are listed, tagged and matched to metadata in it.
     if let Some(l) = lang.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
         settings.lang = l.to_string();
+    }
+    // The panel's "pack into one book" choice for this download wins over the saved default.
+    if let Some(p) = pack {
+        settings.pack_single = p;
     }
     if settings.output_dir.trim().is_empty() {
         return Err("Set an output folder in Settings before downloading.".into());
@@ -253,7 +257,18 @@ async fn set_settings(state: State<'_, AppState>, mut settings: Settings) -> Res
     Ok(())
 }
 
+// WebKitWebProcess segfaulted in libnvidia-eglcore (compositor thread), leaving a dead blank window.
+// The DMABUF renderer is the usual trigger on NVIDIA. User can override by exporting the var.
+#[cfg(target_os = "linux")]
+fn work_around_webkit_gpu_crash() {
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+}
+
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    work_around_webkit_gpu_crash();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())

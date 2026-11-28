@@ -1,4 +1,5 @@
 import { invoke, listen, mocked, openExternal } from './api.js';
+import { startI18n, setUiLang, uiLang } from './i18n.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -21,10 +22,11 @@ const put = (el, ...kids) => el.replaceChildren(...kids.flat().filter((k) => k !
 const nice = (s) => (s ? s[0].toUpperCase() + s.slice(1).toLowerCase().replaceAll('_', ' ') : '');
 const plain = (html) => new DOMParser().parseFromString(String(html || '').replace(/<br\s*\/?>/gi, ' '), 'text/html').body.textContent.trim();
 // "es-419" becomes "Spanish (Latin America)", "pt-BR" "Portuguese (Brazil)"; the raw code stays as the fallback
-const DN = (() => { try { return new Intl.DisplayNames(['en'], { type: 'language', languageDisplay: 'standard' }); } catch { return null; } })();
+const DNS = {};
+const dn = () => (DNS[uiLang()] ??= (() => { try { return new Intl.DisplayNames([uiLang()], { type: 'language', languageDisplay: 'standard' }); } catch { return null; } })());
 const langName = (c) => {
   if (String(c).toLowerCase() === 'all') return 'All languages';
-  try { return DN?.of(String(c).toLowerCase() === 'es-la' ? 'es-419' : c) || c; } catch { return c; } // MangaDex 'es-la' = Latin America
+  try { return dn()?.of(String(c).toLowerCase() === 'es-la' ? 'es-419' : c) || c; } catch { return c; } // MangaDex 'es-la' = Latin America
 };
 const SRC = { mangadex: 'MangaDex', bato: 'Bato', eurocomics: 'Eurocomics', suwayomi: 'Suwayomi', mangapill: 'MangaPill', weebcentral: 'WeebCentral', mangakatana: 'MangaKatana', mangaread: 'MangaRead', sushiscan: 'Sushi-Scan', leercapitulo: 'LeerCapitulo', mangaoni: 'MangaOni' };
 const narrow = matchMedia('(max-width: 899px)');
@@ -64,20 +66,19 @@ function fetchChip(kind, label) {
   };
   const text = h('span', { class: 'fetch-text', 'aria-hidden': 'true', text: reduced ? msgs[0] : nextMsg() });
   const el = h('span', { class: 'fetch-chip', role: 'status', 'aria-live': 'polite' },
-    h('span', { class: 'fetch-track', 'aria-hidden': 'true' }, h('span', { class: 'fetch-sway' }, h('span', { class: 'fetch-sprite' }))), text,
+    h('span', { class: 'fetch-track', 'aria-hidden': 'true' }, h('span', { class: 'fetch-sway' }, h('span', { class: 'girl' }))), text,
     h('span', { class: 'sr-only', text: label }));
   if (reduced) return el; // still frame, no timers
 
-  // random look for this chip; every motion is a whole-pixel step
-  const cycle = +rnd(0.5, 0.9).toFixed(2), order = pick(['fwd', 'pp', 'rand']), flip = Math.random() < 0.5, bob = pick(['sine', 'hop', 'still']);
-  const frame = order === 'fwd' ? 0 : Math.floor(Math.random() * 4);
+  // each chip runs one of the girl's cycles, at its own speed and facing
+  const cyc = pick(['idle', 'run', 'jump', 'melee', 'shoot', 'slide']), flip = Math.random() < 0.5, bob = pick(['sine', 'hop', 'still']);
+  const cycle = +rnd(0.8, 1.3).toFixed(2); // speed multiplier over the cycle's base
+  el.querySelector('.girl').classList.add(`girl-${cyc}`);
   el.classList.add(`bob-${bob}`);
-  if (order === 'pp') el.classList.add('ord-pp');
   if (flip) el.classList.add('flip');
-  el.style.setProperty('--cycle', `${cycle}s`);
-  el.style.setProperty('--start', `${-(frame * cycle) / 4}s`);
+  el.style.setProperty('--speed', String(cycle));
   el.style.setProperty('--bobdur', `${rnd(1.2, 2.2).toFixed(1)}s`);
-  Object.assign(el.dataset, { cycle, order, flip, bob, frame });
+  Object.assign(el.dataset, { cycle, cyc, flip, bob });
 
   el._rot = setInterval(() => { text.textContent = nextMsg(); }, 1700);
   const schedule = () => {
@@ -152,6 +153,7 @@ narrow.addEventListener('change', syncPanel);
 document.querySelectorAll('.dbtn[data-go]').forEach((b) => b.addEventListener('click', () => {
   const go = b.dataset.go;
   if (go === 'settings') return openSheet();
+  if (go === 'setup') return openWizard();
   if (go === 'sources') {
     if (!S.manga) return toast('No manga selected', 'Search and pick a manga to see where it is available.', 'aqua');
     openPanel();
@@ -184,10 +186,12 @@ async function search(page = 1) {
 
 // Search results and discovery rows share this one tile markup.
 function tile(m) {
+  const c = cover(m);
+  c.append(h('span', { class: 'name', text: m.title }));
   return h('button', {
     type: 'button', class: 'tile' + (S.manga?.id === m.id ? ' sel' : ''), 'data-id': m.id,
     'aria-pressed': String(S.manga?.id === m.id), 'aria-label': m.title, onclick: () => selectManga(m),
-  }, h('span', { class: 'art' }, cover(m)), h('span', { class: 'name', text: m.title }));
+  }, h('span', { class: 'book' }, h('span', { class: 'art' }, c)));
 }
 
 function renderEmpty() {
@@ -264,7 +268,9 @@ function renderPanel() {
       h('section', { class: 'sec', id: 'vols', 'aria-labelledby': 'h-vol', hidden: true }, h('h3', { id: 'h-vol', text: 'Volumes' }), h('div', { id: 'volbox' })),
       h('section', { class: 'sec', 'aria-labelledby': 'h-src' }, h('h3', { id: 'h-src', text: 'Sources' }), h('div', { id: 'sources' })),
       h('section', { class: 'sec', 'aria-labelledby': 'h-ch' }, h('h3', { id: 'h-ch', text: 'Chapters' }), h('div', { id: 'chapters' }))),
-    h('div', { class: 'p-foot' }, h('button', { type: 'button', id: 'dl', class: 'pill primary', onclick: download })));
+    h('div', { class: 'p-foot' },
+      h('label', { class: 'check', id: 'packRow', hidden: true }, h('input', { type: 'checkbox', id: 'pack', checked: !!S.settings?.packSingle }), h('span', { class: 'mini' }), 'Pack into one book'),
+      h('button', { type: 'button', id: 'dl', class: 'pill primary', onclick: download })));
   paintHero(m.title, m.titleNative, m.status, m.year, plain(m.description));
   renderDetails(); renderVolumes(); renderSources(); renderChapters();
 }
@@ -536,6 +542,8 @@ function syncChapters() {
   if (cnt) cnt.textContent = `${n} of ${plural(c.length, one)} selected`;
   const b = $('#dl');
   if (b) { b.disabled = !n; b.textContent = n ? `Download ${plural(n, one)}` : `Download ${one}s`; }
+  const pr = $('#packRow');
+  if (pr) pr.hidden = n < 2 || isVol(); // volumes are already one book each
 }
 
 function rangeText(chs, vol) {
@@ -551,7 +559,8 @@ async function download() {
   const b = $('#dl');
   b.disabled = true;
   try {
-    const jobId = await invoke('start_download', { manga: S.manga, source: x.source, sourceId: x.sourceId, chapterIds: chs.map((c) => c.id), lang: x.lang || null });
+    const pack = chs.length > 1 && !isVol() && $('#pack')?.checked;
+    const jobId = await invoke('start_download', { manga: S.manga, source: x.source, sourceId: x.sourceId, chapterIds: chs.map((c) => c.id), lang: x.lang || null, pack: !!pack });
     addJob(jobId, S.manga, chs, isVol());
     S.sel.clear(); syncChapters();
     closePanel(); setView('queue');
@@ -765,7 +774,8 @@ function openSheet(section) {
   f.lang.replaceChildren(...(LANGS.includes(s.lang) ? LANGS : [s.lang, ...LANGS]).map((l) => h('option', { value: l, text: langName(l) })));
   f.lang.value = s.lang;
   f.rtl.value = s.rtl == null ? 'auto' : s.rtl ? 'rtl' : 'ltr';
-  for (const k of ['grayscale', 'splitSpreads', 'cropMargins', 'preferListadoManga']) f[k].checked = !!s[k];
+  f.uiLang.value = uiLang();
+  for (const k of ['grayscale', 'splitSpreads', 'cropMargins', 'preferListadoManga', 'packSingle']) f[k].checked = !!s[k];
   f.telegramChannels.value = (s.telegramChannels || []).join('\n');
   f.suwayomiUrl.value = s.suwayomiUrl || ''; f.batoUrl.value = s.batoUrl || '';
   $('#settingsBtn').setAttribute('aria-expanded', 'true');
@@ -807,7 +817,7 @@ $('#settingsForm').addEventListener('submit', async (e) => {
     ...S.settings, // keeps fields this form does not edit
     outputDir: f.outputDir.value.trim(), device: f.device.value, lang: f.lang.value,
     rtl: f.rtl.value === 'auto' ? null : f.rtl.value === 'rtl',
-    grayscale: f.grayscale.checked, splitSpreads: f.splitSpreads.checked, cropMargins: f.cropMargins.checked, preferListadoManga: f.preferListadoManga.checked,
+    grayscale: f.grayscale.checked, splitSpreads: f.splitSpreads.checked, cropMargins: f.cropMargins.checked, preferListadoManga: f.preferListadoManga.checked, packSingle: f.packSingle.checked,
     telegramChannels: parseChannels(f.telegramChannels.value), suwayomiUrl: f.suwayomiUrl.value.trim(), batoUrl: f.batoUrl.value.trim(),
   };
   // Telegram keys change only through tg_set_credentials; the backend keeps the stored ones.
@@ -815,6 +825,7 @@ $('#settingsForm').addEventListener('submit', async (e) => {
   try {
     await invoke('set_settings', { settings: next });
     S.settings = { ...S.settings, ...next };
+    setUiLang(f.uiLang.value);
     closeSheet();
     toast('Settings saved', 'New downloads use these options.', 'aqua');
   } catch (err) {
@@ -822,6 +833,99 @@ $('#settingsForm').addEventListener('submit', async (e) => {
   }
 });
 
+/* ---------- first-run setup ---------- */
+const SETUP_KEY = 'setupDone';
+const girl = (cycle, cls = '') => h('span', { class: `wz-girl ${cls}`, 'aria-hidden': 'true' }, h('span', { class: `girl girl-${cycle}` }));
+function openWizard() {
+  if ($('#wizard')) return;
+  const opener = document.activeElement;
+  const s = S.settings;
+  const w = { i: 0, outputDir: s.outputDir || '', device: s.device || '', lang: s.lang || 'en', rtl: s.rtl ?? null, pack: !!s.packSingle };
+  const sel = (key, opts) => {
+    const el = h('select', { 'aria-labelledby': 'wzTitle', onchange: () => { w[key] = el.value; } }, opts.map(([v, t]) => h('option', { value: v, text: t })));
+    el.value = w[key];
+    return el;
+  };
+  const folderIn = h('input', { type: 'text', readonly: true, placeholder: 'No folder chosen', 'aria-labelledby': 'wzTitle' });
+  const RTL = [[null, 'Let the app decide', 'Japanese manga reads right to left, comics left to right. Best choice if unsure.'], [true, 'Right to left', 'Like Japanese manga: start at the back cover side.'], [false, 'Left to right', 'Like Western comics and books.']];
+  const langs = (LANGS.includes(w.lang) ? LANGS : [w.lang, ...LANGS]).map((l) => [l, langName(l)]);
+  const devs = [['', 'A phone, tablet or computer (no changes)'], ...S.devices.map((d) => [d.id, `${d.name} (${d.width} by ${d.height})`])];
+  const steps = [
+    { title: 'Welcome!', cycle: 'idle', say: 'Hi! I will help you set things up. It takes about a minute.',
+      body: () => [h('p', { text: 'Manga tui finds a manga, lets you pick chapters, and saves them as files for your e-reader or any comic app. I will ask a few quick questions. You can change every answer later in Settings.' }),
+        h('div', { class: 'wz-langs', role: 'group', 'aria-label': 'Language' }, [['en', 'English'], ['es', 'Español']].map(([l, name]) => h('button', {
+          type: 'button', class: 'pill small ' + (uiLang() === l ? 'primary' : 'ghost'), lang: l, text: name, 'aria-pressed': String(uiLang() === l),
+          onclick: () => { setUiLang(l); w.lang = l; render(); },
+        })))] },
+    { title: 'Where should downloads go?', cycle: 'run', say: 'Pick a folder you can find again, like Documents.', ok: () => !!w.outputDir,
+      body: () => { folderIn.value = w.outputDir; return h('div', { class: 'pathrow' }, folderIn, h('button', { type: 'button', class: 'pill primary', text: 'Choose folder', onclick: async () => {
+        try { const dir = await invoke('pick_folder'); if (dir) { w.outputDir = dir; folderIn.value = dir; render(); } } catch (e) { fail('Could not open the folder dialog', String(e), 'Try again, or restart the app'); }
+      } })); } },
+    { title: 'What do you read on?', cycle: 'jump', say: 'Kobo readers get pages sized to fit their screen.',
+      body: () => [sel('device', devs), h('p', { class: 'hint', text: 'Not sure? Keep the first choice. Pages stay as they are.' })] },
+    { title: 'Which language do you read in?', cycle: 'melee', say: 'I will look for chapters in this language first.',
+      body: () => [sel('lang', langs), h('p', { class: 'hint', text: 'Some manga are missing in some languages. You can switch per series later.' })] },
+    { title: 'How do you like to read?', cycle: 'shoot', say: 'This decides which way the pages turn.',
+      body: () => h('div', { class: 'wz-opts', role: 'radiogroup', 'aria-labelledby': 'wzTitle' }, RTL.map(([v, t, d]) => h('label', { class: 'wz-opt' },
+        h('input', { type: 'radio', name: 'wzrtl', checked: w.rtl === v, onchange: () => { w.rtl = v; } }), h('span', {}, h('strong', { text: t }), h('small', { text: d }))))) },
+    { title: 'One book or many files?', cycle: 'slide', say: 'Do you want your chapters together in one book?',
+      body: () => [h('p', { text: 'When you download several chapters at once, I can save them in a single book.' }), h('div', { class: 'wz-opts', role: 'radiogroup', 'aria-labelledby': 'wzTitle' },
+        [[false, 'One file per chapter', 'Easy to read one by one, and to delete or share a single chapter.'], [true, 'One single book', 'All the chapters you pick go into one file, in reading order.']].map(([v, t, d]) => h('label', { class: 'wz-opt' },
+          h('input', { type: 'radio', name: 'wzpack', checked: w.pack === v, onchange: () => { w.pack = v; } }), h('span', {}, h('strong', { text: t }), h('small', { text: d })))))] },
+    { title: 'All set!', cycle: 'jump', say: 'Yay! Go find something good to read.', party: true,
+      body: () => h('ul', { class: 'wz-sum' }, [
+        ['Save to', w.outputDir || 'Not chosen'], ['Device', devs.find(([v]) => v === w.device)?.[1] || w.device],
+        ['Language', langName(w.lang)], ['Reading', RTL.find(([v]) => v === w.rtl)[1]], ['Chapters saved as', w.pack ? 'One single book' : 'One file per chapter'],
+      ].map(([k, v]) => h('li', {}, h('span', { class: 'hint', text: k }), h('strong', { text: v })))) },
+  ];
+  const say = h('p', { class: 'wz-say', 'aria-live': 'polite' });
+  const walker = girl('idle', 'wz-walker');
+  const confetti = Array.from({ length: 14 }, (_, n) => h('i', { style: `--x:${(n * 7.3) % 100}%;--d:${(n % 5) * .25}s;--c:${['#FF8FB1', '#FFD772', '#3FC1C9', '#8261FF'][n % 4]}` }));
+  const stage = h('div', { class: 'wz-stage' }, h('div', { class: 'wz-trail' }, girl('run', 'wz-extra a'), girl('melee', 'wz-extra b'), walker), h('div', { class: 'wz-confetti', 'aria-hidden': 'true' }, confetti), say);
+  const title = h('h2', { id: 'wzTitle', tabindex: '-1' });
+  const body = h('div', { class: 'wz-body' });
+  const dots = h('div', { class: 'wz-dots', 'aria-hidden': 'true' }, steps.map(() => h('i')));
+  const back = h('button', { type: 'button', class: 'pill ghost', text: 'Back', onclick: () => { w.i--; render(true); } });
+  const next = h('button', { type: 'button', class: 'pill primary', onclick: () => (w.i === steps.length - 1 ? finish() : (w.i++, render(true))) });
+  const skip = h('button', { type: 'button', class: 'pill ghost', text: 'Skip for now', onclick: () => close() });
+  const card = h('div', { class: 'wz-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'wzTitle' }, stage, dots, title, body, h('div', { class: 'actions' }, back, skip, next));
+  const root = h('div', { id: 'wizard', class: 'wz-backdrop' }, card);
+  function render(focus) {
+    const st = steps[w.i];
+    walker.style.setProperty('--p', w.i / (steps.length - 1));
+    walker.firstChild.className = `girl girl-${st.cycle}`; // a different cycle on every step
+    card.classList.toggle('wz-party', !!st.party);
+    say.textContent = st.say;
+    title.textContent = st.title;
+    put(body, st.body());
+    body.classList.remove('swap'); void body.offsetWidth; body.classList.add('swap');
+    [...dots.children].forEach((d, n) => d.classList.toggle('on', n <= w.i));
+    back.hidden = w.i === 0; skip.hidden = w.i === steps.length - 1;
+    next.textContent = w.i === steps.length - 1 ? 'Start reading' : w.i === 0 ? "Let's go" : 'Next';
+    next.disabled = st.ok ? !st.ok() : false;
+    if (focus) title.focus();
+  }
+  function close() {
+    localStorage.setItem(SETUP_KEY, '1');
+    root.remove();
+    opener?.focus?.();
+  }
+  async function finish() {
+    const out = { ...S.settings, outputDir: w.outputDir, device: w.device, lang: w.lang, rtl: w.rtl, packSingle: w.pack };
+    delete out.telegramApiId; delete out.telegramApiHash; delete out.eurocomicsUrl; delete out.telegramChannel;
+    try {
+      await invoke('set_settings', { settings: out });
+      S.settings = { ...S.settings, ...out };
+      close();
+      toast('Setup done', 'You can change these any time in Settings.', 'aqua');
+    } catch (e) {
+      fail('Settings not saved', String(e), 'Check that the output folder exists and can be written to');
+    }
+  }
+  root.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  document.body.append(root);
+  render(true);
+}
 /* ---------- theme slider ---------- */
 const themeBtn = $('#theme');
 function paintTheme() { themeBtn.setAttribute('aria-checked', String(document.documentElement.dataset.theme === 'dark')); }
@@ -837,6 +941,7 @@ paintTheme();
 $('#searchForm').addEventListener('submit', (e) => { e.preventDefault(); search(1); });
 $('#q').addEventListener('input', () => { if (!$('#q').value.trim() && S.results.length) { S.results = []; S.hasNext = false; renderEmpty(); } });
 $('#demo').hidden = !mocked;
+startI18n();
 renderEmpty(); loadFeed(); renderPanel(); setView('search'); syncPanel();
 $('#queue').append(h('div', { class: 'empty', id: 'queue-empty' }, h('h2', { text: 'Nothing downloading yet' }),
   h('p', { text: 'Pick a manga, choose its chapters, then press Download.' })));
@@ -848,3 +953,4 @@ try {
   fail('Could not load settings', String(e), 'Restart the app; default options are used until then');
 }
 refreshTg();
+if (!localStorage.getItem(SETUP_KEY)) openWizard();

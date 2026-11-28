@@ -32,14 +32,17 @@ pub fn recent_from_sources(v: &Value) -> Vec<Manga> {
     mangadex::parse_recent(v)
 }
 
-/// The UI and metadata key everything on the AniList id, so give each MangaDex card the id of its
-/// AniList title match (card keeps MangaDex cover/title). Unmatched or duplicate entries are dropped.
+/// The UI and metadata key everything on the AniList id, so give each MangaDex card the id and cover
+/// of its AniList title match (MangaDex hotlinked covers do not load in the webview, AniList's do).
+/// Unmatched or duplicate entries are dropped.
 async fn resolve_ids(c: &reqwest::Client, items: Vec<Manga>) -> Vec<Manga> {
     let names: Vec<String> = items.iter().map(|m| m.title.clone()).collect();
     let Ok(found) = anilist::match_titles(c, &names).await else { return vec![] };
     let mut seen = std::collections::HashSet::new();
     items.into_iter().zip(found).filter_map(|(mut m, a)| {
-        m.id = a?.id;
+        let a = a?;
+        m.id = a.id;
+        if !a.cover_url.is_empty() { m.cover_url = a.cover_url; }
         seen.insert(m.id).then_some(m)
     }).collect()
 }

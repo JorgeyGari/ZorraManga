@@ -13,6 +13,7 @@ pub fn defaults(download_dir: &Path) -> Settings {
         suwayomi_url: None,
         bato_url: None,
         prefer_listado_manga: true,
+        pack_single: false,
         telegram_api_id: None,
         telegram_api_hash: None,
         telegram_channels: crate::model::default_channels(),
