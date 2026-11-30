@@ -14,6 +14,7 @@ pub fn defaults(download_dir: &Path) -> Settings {
         bato_url: None,
         prefer_listado_manga: true,
         pack_single: false,
+        minor_updates: false,
         telegram_api_id: None,
         telegram_api_hash: None,
         telegram_channels: crate::model::default_channels(),

@@ -11,6 +11,7 @@ mod settings;
 mod sources;
 mod telegram;
 mod timing;
+mod update;
 
 use futures_util::future::join_all;
 use model::{Chapter, Manga, Res, SearchPage, Settings, SourceMatch};
@@ -31,12 +32,30 @@ struct AppState {
     settings_path: PathBuf,
     jobs: Mutex<HashMap<String, Arc<AtomicBool>>>,
     seq: AtomicU64,
+    update: update::Pending,
 }
 
 impl AppState {
     fn settings(&self) -> Settings {
         self.settings.read().expect("settings lock").clone()
     }
+}
+
+#[tauri::command]
+fn app_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+/// Update to offer (respecting `minorUpdates`), or null. Never fails.
+#[tauri::command]
+async fn check_update(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Option<update::Available>, String> {
+    Ok(update::check(&app, &state.update, state.settings().minor_updates).await)
+}
+
+/// Installs the update found by `check_update` (progress on `update-progress`) and relaunches.
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle, state: State<'_, AppState>) -> Res<()> {
+    update::install(&app, &state.update).await
 }
 
 #[tauri::command]
@@ -291,6 +310,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let dl = app.path().download_dir().unwrap_or_else(|_| PathBuf::from("."));
             let config_dir = app.path().app_config_dir()?;
@@ -318,6 +339,7 @@ pub fn run() {
                 settings_path: path,
                 jobs: Mutex::new(HashMap::new()),
                 seq: AtomicU64::new(0),
+                update: Default::default(),
             });
             Ok(())
         })
@@ -338,7 +360,10 @@ pub fn run() {
             tg_submit_password,
             tg_logout,
             get_settings,
-            set_settings
+            set_settings,
+            check_update,
+            install_update,
+            app_version
         ])
         .run(tauri::generate_context!())
         .expect("error while running ZorraManga");

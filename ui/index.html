@@ -105,6 +105,7 @@
       <label class="check"><input type="checkbox" name="splitSpreads"><span class="mini"></span>Split spreads</label>
       <label class="check"><input type="checkbox" name="cropMargins"><span class="mini"></span>Crop margins</label>
       <label class="check wide"><input type="checkbox" name="preferListadoManga"><span class="mini"></span>Prefer ListadoManga for Spanish details</label>
+      <label class="check wide"><input type="checkbox" name="minorUpdates"><span class="mini"></span>Notify about minor updates</label>
       <label class="check wide"><input type="checkbox" name="packSingle"><span class="mini"></span>Pack all chapters into one book</label>
     </div>
     <section id="tg" class="tg wide" aria-labelledby="tgTitle">
@@ -123,12 +124,23 @@
     <label class="field wide">Bato mirror URL
       <input name="batoUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://">
     </label>
+    <p class="art-credit wide" id="appVersion"></p>
     <p class="art-credit wide">Mascot Adventure Girl by pzuh, CC0. <a id="artCredit" href="https://opengameart.org/content/adventurer-girl-free-sprite" target="_blank" rel="noopener noreferrer">Art credits</a></p>
     <div class="actions">
       <button type="submit" class="pill primary">Save settings</button>
       <button type="button" id="closeSheet" class="pill ghost">Close</button>
     </div>
   </form>
+</div>
+
+<div id="updBackdrop" class="backdrop" hidden></div>
+<div id="updModal" class="sheet update" role="alertdialog" aria-modal="true" aria-labelledby="updText" inert>
+  <p id="updText"></p>
+  <progress id="updBar" hidden></progress>
+  <div class="actions">
+    <button type="button" id="updGo" class="pill primary">Update</button>
+    <button type="button" id="updLater" class="pill ghost">Later</button>
+  </div>
 </div>
 
 <div id="toasts" class="toasts" aria-live="polite"></div>

@@ -82,6 +82,9 @@ pub struct Settings {
     /// Page-based downloads: put all selected chapters into one `.cbz` instead of one file per chapter.
     #[serde(default)]
     pub pack_single: bool,
+    /// Also offer same-major (minor/patch) updates; by default only new major versions are offered.
+    #[serde(default)]
+    pub minor_updates: bool,
 }
 
 fn yes() -> bool {

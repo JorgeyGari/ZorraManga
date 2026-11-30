@@ -1,6 +1,6 @@
 [package]
 name = "zorramanga"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 description = "Manga downloader: AniList metadata, multiple sources, Kobo-ready CBZ"
 
@@ -25,5 +25,8 @@ scraper = "0.23"
 base64 = "0.22"
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
+tauri-plugin-process = "2"
+semver = "1"
 grammers-client = "0.12"
 grammers-session = "0.12"
+tauri-plugin-updater = "2"
