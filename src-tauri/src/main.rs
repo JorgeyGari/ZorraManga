@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    manga_tui_lib::run()
+    zorramanga_lib::run()
 }

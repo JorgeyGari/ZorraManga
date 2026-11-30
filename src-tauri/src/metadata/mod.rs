@@ -420,7 +420,7 @@ mod tests {
     #[ignore]
     async fn live_listadomanga_and_jikan() {
         let c = crate::http::client();
-        let dir = std::env::temp_dir().join("manga-tui-live");
+        let dir = std::env::temp_dir().join("zorramanga-live");
         let p = Providers::new(c, dir);
         let m = p.get(&manga(), "es", true).await;
         eprintln!("{}", serde_json::to_string_pretty(&m).unwrap());
