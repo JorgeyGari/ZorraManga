@@ -157,6 +157,7 @@ async fn get_metadata(state: State<'_, AppState>, manga: Manga, lang: Option<Str
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // Tauri command args mirror the JS invoke payload
 async fn start_download(app: tauri::AppHandle, state: State<'_, AppState>, manga: Manga, source: String, source_id: String, chapter_ids: Vec<String>, lang: Option<String>, pack: Option<bool>) -> Res<String> {
     let mut settings = state.settings();
     // The language picked in the download panel: chapters are listed, tagged and matched to metadata in it.
