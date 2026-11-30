@@ -1,0 +1,14 @@
+{
+  "credit": "Mascot foxes by Elthen.",
+  "creditUrl": "https://elthen.itch.io/",
+  "animations": {
+    "fox-idle": { "file": "fox-idle.png", "frameWidth": 32, "frameHeight": 32, "frames": 6, "fps": 8 },
+    "fox-run":  { "file": "fox-run.png",  "frameWidth": 32, "frameHeight": 32, "frames": 8, "fps": 12 },
+    "fox-die":  { "file": "fox-die.png",  "frameWidth": 32, "frameHeight": 32, "frames": 6, "fps": 8, "loop": false }
+  },
+  "states": {
+    "idle": "fox-idle",
+    "run": "fox-run",
+    "dead": "fox-die"
+  }
+}

@@ -3,3 +3,6 @@ target/
 __pycache__/
 .pytest_cache/
 src-tauri/gen/
+
+# Licensed art, never redistributed (docs/PRIVATE_ART.md)
+ui/art/private/
