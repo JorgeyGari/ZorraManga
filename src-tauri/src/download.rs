@@ -335,18 +335,21 @@ async fn packed(job: &Job, source: &dyn Source, http: &reqwest::Client, all: &[C
         Err(e) => return fail_all(&chs, e),
     };
     let mut done: Vec<&Chapter> = Vec::new();
+    let mut marks: Vec<(u32, String)> = Vec::new();
     for ch in chs {
         if job.cancel.load(Ordering::Relaxed) {
             ev(&ch.id, "cancelled", 0, 0, None, None);
             continue;
         }
         match fetch_pages(job, source, http, ch, None, ev).await {
-            Ok(Some(pages)) => match pages.iter().try_for_each(|p| w.add_page(p)) {
-                Ok(()) => {
+            Ok(Some(pages)) => match (w.pages(), pages.iter().try_for_each(|p| w.add_page(p))) {
+                (start, Ok(())) => {
+                    let label = format!("Chapter {}", ch.number.trim());
+                    marks.push((start, ch.title.as_deref().map(str::trim).filter(|t| !t.is_empty()).map_or(label.clone(), |t| format!("{label} - {t}"))));
                     ev(&ch.id, "packing", pages.len() as u32, pages.len() as u32, None, None);
                     done.push(ch);
                 }
-                Err(e) => return fail_all(&done.iter().copied().chain([ch]).collect::<Vec<_>>(), e),
+                (_, Err(e)) => return fail_all(&done.iter().copied().chain([ch]).collect::<Vec<_>>(), e),
             },
             Ok(None) => ev(&ch.id, "cancelled", 0, 0, None, None),
             Err(e) => ev(&ch.id, "error", 0, 0, None, Some(e)),
@@ -358,7 +361,7 @@ async fn packed(job: &Job, source: &dyn Source, http: &reqwest::Client, all: &[C
     if done.is_empty() {
         return;
     }
-    let xml = build_info(&job.meta, &book, &job.settings, job.rtl(), false, w.pages());
+    let xml = comicinfo::with_bookmarks(build_info(&job.meta, &book, &job.settings, job.rtl(), false, w.pages()), &marks);
     match w.finish(&xml) {
         Ok(()) => done.iter().for_each(|c| ev(&c.id, "done", 1, 1, Some(path.to_string_lossy().into_owned()), None)),
         Err(e) => fail_all(&done, e),
