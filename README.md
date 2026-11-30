@@ -35,7 +35,7 @@ cargo tauri dev      # run (frontend is plain HTML/CSS/JS in ui/, no build step)
 cargo tauri build    # bundle
 cargo test           # unit tests, no network
 cargo test -- --ignored   # live smoke tests: AniList, MangaDex, ListadoManga, Jikan, ISBN lookup
-cargo clippy --all-targets
+cargo clippy --all-targets -- -D warnings
 ```
 
 ### Commands (Tauri)
@@ -105,6 +105,13 @@ Maintainer notes.
 
 1. Bump `version` in `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json` (same value; follow semver, a major bump prompts every user to update).
 2. Commit, then tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`. The `Release` workflow builds the AppImage, deb, NSIS and MSI bundles and publishes them with `latest.json` to a GitHub Release.
+
+Release gates (the `verify` job fails the release before anything is built):
+
+- The tag must equal `version` in both `Cargo.toml` and `tauri.conf.json`.
+- A major bump (X greater than the previous `v*` tag's major) needs `docs/releases/vX.Y.Z.md`; its text becomes the release body.
+- `cargo test`, clippy (`-D warnings`) and the `TAURI_SIGNING_PRIVATE_KEY` secret must pass/exist.
+- The release is built as a draft. `check-release` verifies `latest.json` (version, signed `linux-x86_64` and `windows-x86_64`) and only then publishes it, so users never see a half-built release.
 
 The updater artifacts are signed. Set the repo secret once (the key has no password, so `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` is left unset; GitHub rejects empty secrets, and the workflow then passes an empty password):
 
