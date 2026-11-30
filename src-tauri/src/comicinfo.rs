@@ -79,9 +79,25 @@ pub fn xml(i: &Info) -> String {
     s
 }
 
+/// Insert `<Pages>` bookmarks (0-based first page, label) before the closing tag; readers show them as a ToC.
+pub fn with_bookmarks(mut xml: String, marks: &[(u32, String)]) -> String {
+    if let (false, Some(at)) = (marks.is_empty(), xml.rfind("</ComicInfo>")) {
+        let pages: String = marks.iter().map(|(i, t)| format!("    <Page Image=\"{i}\" Bookmark=\"{}\" />\n", esc(t))).collect();
+        xml.insert_str(at, &format!("  <Pages>\n{pages}  </Pages>\n"));
+    }
+    xml
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bookmarks_before_closing_tag() {
+        let x = with_bookmarks("<ComicInfo>\n</ComicInfo>\n".into(), &[(0, "Ch 1".into()), (12, "A & B".into())]);
+        assert!(x.contains("<Page Image=\"0\" Bookmark=\"Ch 1\" />") && x.contains("Image=\"12\" Bookmark=\"A &amp; B\""));
+        assert!(x.trim_end().ends_with("</Pages>\n</ComicInfo>"));
+    }
 
     fn base<'a>() -> Info<'a> {
         Info { series: "S", localized_series: None, alternate_series: None, number: "1", volume: None, title: None, summary: "", writers: &[], pencillers: &[], publisher: None, genres: &[], tags: &[], lang: "en", date: None, year: None, web: &[], rtl: false, age_rating: None, count: None, community_rating: None, gtin: None, page_count: 1 }
