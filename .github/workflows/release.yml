@@ -6,6 +6,9 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      actions: read
     outputs:
       major: ${{ steps.gate.outputs.major }}
     steps:
@@ -30,16 +33,13 @@ jobs:
           if [ "$major" = true ]; then
             [ -f "docs/releases/$GITHUB_REF_NAME.md" ] || { echo "::error::major release needs docs/releases/$GITHUB_REF_NAME.md"; exit 1; }
           fi
-      - name: System dependencies
+      # Tests/clippy already ran in CI on this commit; don't repeat them.
+      - name: Require green CI on tagged commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - uses: swatinem/rust-cache@v2
-      - run: cargo test
-      - run: cargo clippy --all-targets -- -D warnings
+          n=$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --status success --json databaseId -q length)
+          [ "$n" -gt 0 ] || { echo "::error::no successful CI run for $GITHUB_SHA"; exit 1; }
 
   # One draft, created once: tauri-action can't find drafts by tag, so parallel matrix jobs would each create their own.
   create-release:
@@ -78,7 +78,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf
       - uses: dtolnay/rust-toolchain@stable
+      # Reads main's cache; release profile artifacts differ from CI's, so mostly registry/build-script reuse.
       - uses: swatinem/rust-cache@v2
+        with:
+          shared-key: ${{ runner.os }}
+          save-if: false
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

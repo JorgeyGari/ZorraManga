@@ -3,12 +3,21 @@ on:
   push:
   pull_request:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+
 jobs:
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-latest]
+        # Windows only where it gates main: pushes to main and PRs targeting it.
+        os: ${{ fromJSON(github.ref == 'refs/heads/main' || github.base_ref == 'main' && '["ubuntu-22.04","windows-latest"]' || '["ubuntu-22.04"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -20,9 +29,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+      # Only main writes the cache; branches, PRs and tags restore it.
       - uses: swatinem/rust-cache@v2
-      - run: cargo test
-      - run: cargo clippy --all-targets -- -D warnings
+        with:
+          shared-key: ${{ runner.os }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo test --profile ci
+      - run: cargo clippy --profile ci --all-targets -- -D warnings
       - uses: actions/setup-node@v4
         with:
           node-version: 20
