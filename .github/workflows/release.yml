@@ -72,6 +72,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: System dependencies
         if: runner.os == 'Linux'
         run: |
@@ -83,6 +85,18 @@ jobs:
         with:
           shared-key: ${{ runner.os }}
           save-if: false
+      # Private mascot art (license forbids redistribution): bundled into the installers only. No secret, no art.
+      - name: Private mascot art
+        env:
+          ART_REPO_TOKEN: ${{ secrets.ART_REPO_TOKEN }}
+        shell: bash
+        run: |
+          if [ -z "$ART_REPO_TOKEN" ]; then echo "ART_REPO_TOKEN not set; building with the default mascot"; exit 0; fi
+          echo "::add-mask::$ART_REPO_TOKEN"
+          git clone --quiet --depth 1 "https://x-access-token:${ART_REPO_TOKEN}@github.com/JorgeyGari/zorramanga-art.git" "$RUNNER_TEMP/art" 2>/dev/null || { echo "::error::could not clone the private art repo"; exit 1; }
+          rm -rf "$RUNNER_TEMP/art/.git"
+          mkdir -p ui/art/private
+          cp -r "$RUNNER_TEMP/art/." ui/art/private/
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
