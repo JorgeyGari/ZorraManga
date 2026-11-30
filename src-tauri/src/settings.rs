@@ -3,7 +3,7 @@ use std::path::Path;
 
 pub fn defaults(download_dir: &Path) -> Settings {
     Settings {
-        output_dir: download_dir.join("manga-tui").to_string_lossy().into_owned(),
+        output_dir: download_dir.join("ZorraManga").to_string_lossy().into_owned(),
         device: "clara".into(),
         grayscale: true,
         split_spreads: true,
@@ -14,6 +14,7 @@ pub fn defaults(download_dir: &Path) -> Settings {
         bato_url: None,
         prefer_listado_manga: true,
         pack_single: false,
+        minor_updates: false,
         telegram_api_id: None,
         telegram_api_hash: None,
         telegram_channels: crate::model::default_channels(),
@@ -42,7 +43,7 @@ mod tests {
 
     #[test]
     fn roundtrip_and_camel_case() {
-        let dir = std::env::temp_dir().join(format!("manga-tui-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("zorramanga-test-{}", std::process::id()));
         let p = dir.join("settings.json");
         let mut s = defaults(Path::new("/tmp"));
         s.suwayomi_url = Some("http://x".into());
@@ -60,7 +61,7 @@ mod tests {
 
     #[test]
     fn migrates_legacy_single_channel() {
-        let dir = std::env::temp_dir().join(format!("manga-tui-test-mig-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("zorramanga-test-mig-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("settings.json");
         let base = serde_json::to_value(defaults(Path::new("/tmp"))).unwrap();

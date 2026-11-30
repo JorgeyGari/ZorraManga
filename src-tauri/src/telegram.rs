@@ -466,7 +466,7 @@ mod tests {
 
     #[test]
     fn chat_cache_roundtrip_and_invalidation() {
-        let dir = std::env::temp_dir().join(format!("manga-tui-tgcache-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("zorramanga-tgcache-{}", std::process::id()));
         let tg = Telegram::new(dir.clone(), None, vec![]);
         let peer = PeerRef { id: PeerId::from_bot_api_dialog_id(-1002425069162).unwrap(), auth: PeerAuth::from_hash(42) };
         let names = t(&["Eurocomicsss", "Junior"]);
@@ -479,7 +479,7 @@ mod tests {
 
     #[tokio::test]
     async fn state_machine_without_network() {
-        let dir = std::env::temp_dir().join(format!("manga-tui-tg-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("zorramanga-tg-{}", std::process::id()));
         let tg = Telegram::new(dir.clone(), None, t(&["Eurocomicsss"]));
         assert_eq!(tg.status().await.state, "needs-credentials");
         assert!(tg.set_credentials(0, "x".into()).await.is_err());

@@ -295,6 +295,8 @@ export async function invoke(cmd, args = {}) {
       tg = { ...tg, state: 'ready', error: null };
       return null;
     case 'tg_logout': await wait(300); tg = { state: 'needs-login', phone: null, channel: null, error: null }; return null;
+    case 'app_version': return '1.0.0';
+    case 'check_update': return null;
     case 'list_devices': return DEVICES;
     case 'get_settings': return { ...settings };
     case 'set_settings': {

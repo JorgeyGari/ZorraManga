@@ -775,7 +775,7 @@ function openSheet(section) {
   f.lang.value = s.lang;
   f.rtl.value = s.rtl == null ? 'auto' : s.rtl ? 'rtl' : 'ltr';
   f.uiLang.value = uiLang();
-  for (const k of ['grayscale', 'splitSpreads', 'cropMargins', 'preferListadoManga', 'packSingle']) f[k].checked = !!s[k];
+  for (const k of ['grayscale', 'splitSpreads', 'cropMargins', 'preferListadoManga', 'packSingle', 'minorUpdates']) f[k].checked = !!s[k];
   f.telegramChannels.value = (s.telegramChannels || []).join('\n');
   f.suwayomiUrl.value = s.suwayomiUrl || ''; f.batoUrl.value = s.batoUrl || '';
   $('#settingsBtn').setAttribute('aria-expanded', 'true');
@@ -817,7 +817,7 @@ $('#settingsForm').addEventListener('submit', async (e) => {
     ...S.settings, // keeps fields this form does not edit
     outputDir: f.outputDir.value.trim(), device: f.device.value, lang: f.lang.value,
     rtl: f.rtl.value === 'auto' ? null : f.rtl.value === 'rtl',
-    grayscale: f.grayscale.checked, splitSpreads: f.splitSpreads.checked, cropMargins: f.cropMargins.checked, preferListadoManga: f.preferListadoManga.checked, packSingle: f.packSingle.checked,
+    grayscale: f.grayscale.checked, splitSpreads: f.splitSpreads.checked, cropMargins: f.cropMargins.checked, preferListadoManga: f.preferListadoManga.checked, packSingle: f.packSingle.checked, minorUpdates: f.minorUpdates.checked,
     telegramChannels: parseChannels(f.telegramChannels.value), suwayomiUrl: f.suwayomiUrl.value.trim(), batoUrl: f.batoUrl.value.trim(),
   };
   // Telegram keys change only through tg_set_credentials; the backend keeps the stored ones.
@@ -852,7 +852,7 @@ function openWizard() {
   const devs = [['', 'A phone, tablet or computer (no changes)'], ...S.devices.map((d) => [d.id, `${d.name} (${d.width} by ${d.height})`])];
   const steps = [
     { title: 'Welcome!', cycle: 'idle', say: 'Hi! I will help you set things up. It takes about a minute.',
-      body: () => [h('p', { text: 'Manga tui finds a manga, lets you pick chapters, and saves them as files for your e-reader or any comic app. I will ask a few quick questions. You can change every answer later in Settings.' }),
+      body: () => [h('p', { text: 'ZorraManga finds a manga, lets you pick chapters, and saves them as files for your e-reader or any comic app. I will ask a few quick questions. You can change every answer later in Settings.' }),
         h('div', { class: 'wz-langs', role: 'group', 'aria-label': 'Language' }, [['en', 'English'], ['es', 'Español']].map(([l, name]) => h('button', {
           type: 'button', class: 'pill small ' + (uiLang() === l ? 'primary' : 'ghost'), lang: l, text: name, 'aria-pressed': String(uiLang() === l),
           onclick: () => { setUiLang(l); w.lang = l; render(); },
@@ -937,6 +937,38 @@ themeBtn.addEventListener('click', () => {
 });
 paintTheme();
 
+/* ---------- updates ---------- */
+const RELEASES = 'https://github.com/JorgeyGari/ZorraManga/releases/latest';
+function showUpdate(open) {
+  $('#updModal').inert = !open;
+  $('#updModal').classList.toggle('open', open);
+  $('#updBackdrop').hidden = !open;
+}
+// Best effort and silent: the backend returns null when offline or when nothing should be offered.
+async function checkUpdate() {
+  let u;
+  try { u = await invoke('check_update'); } catch { return; }
+  if (!u) return;
+  $('#updText').textContent = `ZorraManga ${u.version} is available. Download and install now?`;
+  $('#updBar').hidden = true;
+  $('#updGo').disabled = false;
+  $('#updGo').onclick = async () => {
+    if (u.manual) { openExternal(RELEASES); showUpdate(false); return; }
+    $('#updGo').disabled = $('#updLater').disabled = true;
+    const bar = $('#updBar');
+    bar.hidden = false; bar.removeAttribute('value');
+    const off = await listen('update-progress', (p) => { if (p.total) { bar.max = p.total; bar.value = p.downloaded; } });
+    try { await invoke('install_update'); } catch (e) {
+      off();
+      showUpdate(false); $('#updLater').disabled = false;
+      fail('Could not update', String(e), 'Download the new version from the releases page');
+    }
+  };
+  $('#updLater').onclick = () => showUpdate(false);
+  showUpdate(true);
+  $('#updGo').focus();
+}
+
 /* ---------- boot ---------- */
 $('#searchForm').addEventListener('submit', (e) => { e.preventDefault(); search(1); });
 $('#q').addEventListener('input', () => { if (!$('#q').value.trim() && S.results.length) { S.results = []; S.hasNext = false; renderEmpty(); } });
@@ -954,3 +986,5 @@ try {
 }
 refreshTg();
 if (!localStorage.getItem(SETUP_KEY)) openWizard();
+invoke('app_version').then((v) => { $('#appVersion').textContent = `Version ${v}`; }, () => {});
+checkUpdate();

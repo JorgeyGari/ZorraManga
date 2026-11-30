@@ -204,7 +204,7 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn live_isbn_lookup() {
-        let dir = std::env::temp_dir().join("manga-tui-live-isbn");
+        let dir = std::env::temp_dir().join("zorramanga-live-isbn");
         let _ = std::fs::remove_dir_all(&dir);
         let wanted: Vec<String> = (1..=6).map(|n| n.to_string()).collect();
         let m = lookup(&crate::http::client(), &dir, "live", "Berserk", "Panini Manga", &wanted).await;

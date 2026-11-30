@@ -82,6 +82,9 @@ pub struct Settings {
     /// Page-based downloads: put all selected chapters into one `.cbz` instead of one file per chapter.
     #[serde(default)]
     pub pack_single: bool,
+    /// Also offer same-major (minor/patch) updates; by default only new major versions are offered.
+    #[serde(default)]
+    pub minor_updates: bool,
 }
 
 fn yes() -> bool {
@@ -97,7 +100,7 @@ impl Settings {
     /// The old default (`Eurocomicsss` alone) migrates to the full default list.
     pub fn normalize(&mut self) {
         let mut seen: Vec<String> = Vec::new();
-        for c in self.telegram_channels.drain(..).collect::<Vec<_>>() {
+        for c in std::mem::take(&mut self.telegram_channels) {
             let c = c.split_whitespace().collect::<Vec<_>>().join(" ");
             if !c.is_empty() && !seen.iter().any(|s| s.eq_ignore_ascii_case(&c)) {
                 seen.push(c);

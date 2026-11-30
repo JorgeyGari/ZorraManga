@@ -98,7 +98,10 @@ pub fn read_head(path: &Path) -> Res<Vec<u8>> {
     Ok(buf)
 }
 
-/// First existing program of `names` on PATH.
+/// The 7-Zip installer does not add itself to PATH, so check its default folder on Windows.
+const WIN_7Z: &str = r"C:\Program Files\7-Zip\7z.exe";
+
+/// First existing program of `names` on PATH (7z also in the default Windows install folder).
 fn find_program(names: &[&str]) -> Option<(String, PathBuf)> {
     let path = std::env::var_os("PATH")?;
     for n in names {
@@ -109,11 +112,14 @@ fn find_program(names: &[&str]) -> Option<(String, PathBuf)> {
                 }
             }
         }
+        if *n == "7z" && cfg!(windows) && Path::new(WIN_7Z).is_file() {
+            return Some((n.to_string(), PathBuf::from(WIN_7Z)));
+        }
     }
     None
 }
 
-const NO_7Z: &str = "Install 7zip (7zz) to read CBR files (Arch: sudo pacman -S 7zip; Debian/Ubuntu: sudo apt install 7zip).";
+const NO_7Z: &str = "Install 7zip (7zz) to read CBR files (Arch: sudo pacman -S 7zip; Debian/Ubuntu: sudo apt install 7zip; Windows: install 7-Zip from 7-zip.org).";
 
 fn run_tool(cmd: &mut Command, what: &str) -> Res<()> {
     let out = cmd.output().map_err(|e| format!("Could not run {what}: {e}"))?;
@@ -240,7 +246,7 @@ mod tests {
     use std::io::Write;
 
     fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("manga-tui-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("zorramanga-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
