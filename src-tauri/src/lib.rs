@@ -11,6 +11,7 @@ mod settings;
 mod sources;
 mod telegram;
 mod timing;
+mod update;
 
 use futures_util::future::join_all;
 use model::{Chapter, Manga, Res, SearchPage, Settings, SourceMatch};
@@ -31,12 +32,30 @@ struct AppState {
     settings_path: PathBuf,
     jobs: Mutex<HashMap<String, Arc<AtomicBool>>>,
     seq: AtomicU64,
+    update: update::Pending,
 }
 
 impl AppState {
     fn settings(&self) -> Settings {
         self.settings.read().expect("settings lock").clone()
     }
+}
+
+#[tauri::command]
+fn app_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+/// Update to offer (respecting `minorUpdates`), or null. Never fails.
+#[tauri::command]
+async fn check_update(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Option<update::Available>, String> {
+    Ok(update::check(&app, &state.update, state.settings().minor_updates).await)
+}
+
+/// Installs the update found by `check_update` (progress on `update-progress`) and relaunches.
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle, state: State<'_, AppState>) -> Res<()> {
+    update::install(&app, &state.update).await
 }
 
 #[tauri::command]
@@ -138,6 +157,7 @@ async fn get_metadata(state: State<'_, AppState>, manga: Manga, lang: Option<Str
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // Tauri command args mirror the JS invoke payload
 async fn start_download(app: tauri::AppHandle, state: State<'_, AppState>, manga: Manga, source: String, source_id: String, chapter_ids: Vec<String>, lang: Option<String>, pack: Option<bool>) -> Res<String> {
     let mut settings = state.settings();
     // The language picked in the download panel: chapters are listed, tagged and matched to metadata in it.
@@ -266,18 +286,43 @@ fn work_around_webkit_gpu_crash() {
     }
 }
 
+/// Copies files from the pre-rename config dir when the new one has no settings yet.
+fn migrate_old_config(new_dir: &std::path::Path) -> std::io::Result<()> {
+    if new_dir.join("settings.json").exists() {
+        return Ok(());
+    }
+    let Some(old_dir) = new_dir.parent().map(|p| p.join("dev.zen.manga-tui")) else { return Ok(()) };
+    if !old_dir.is_dir() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(new_dir)?;
+    for e in std::fs::read_dir(&old_dir)? {
+        let e = e?;
+        if e.file_type()?.is_file() {
+            std::fs::copy(e.path(), new_dir.join(e.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
 pub fn run() {
     #[cfg(target_os = "linux")]
     work_around_webkit_gpu_crash();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let dl = app.path().download_dir().unwrap_or_else(|_| PathBuf::from("."));
-            let path = app.path().app_config_dir()?.join("settings.json");
+            let config_dir = app.path().app_config_dir()?;
+            // The identifier changed (dev.zen.manga-tui -> dev.zen.zorramanga): carry settings and the Telegram session over once.
+            if let Err(e) = migrate_old_config(&config_dir) {
+                eprintln!("Could not copy the old manga-tui settings: {e}");
+            }
+            let path = config_dir.join("settings.json");
             let s = settings::load(&path, settings::defaults(&dl));
             let client = http::client();
-            let config_dir = app.path().app_config_dir()?;
             let creds = s.telegram_api_id.zip(s.telegram_api_hash.clone());
             let tg = Arc::new(telegram::Telegram::new(config_dir, creds, s.telegram_channels.clone()));
             if s.telegram_api_id.is_some() {
@@ -295,6 +340,7 @@ pub fn run() {
                 settings_path: path,
                 jobs: Mutex::new(HashMap::new()),
                 seq: AtomicU64::new(0),
+                update: Default::default(),
             });
             Ok(())
         })
@@ -315,10 +361,13 @@ pub fn run() {
             tg_submit_password,
             tg_logout,
             get_settings,
-            set_settings
+            set_settings,
+            check_update,
+            install_update,
+            app_version
         ])
         .run(tauri::generate_context!())
-        .expect("error while running manga-tui");
+        .expect("error while running ZorraManga");
 }
 
 #[cfg(test)]

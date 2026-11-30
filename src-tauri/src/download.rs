@@ -105,7 +105,7 @@ struct TempDir(PathBuf);
 
 impl TempDir {
     fn create(root: &Path, name: &str) -> Res<Self> {
-        let base = root.join(".manga-tui-tmp");
+        let base = root.join(".zorramanga-tmp");
         // A killed or crashed run never runs Drop: sweep scratch folders untouched for a day.
         for e in std::fs::read_dir(&base).into_iter().flatten().flatten() {
             let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d > std::time::Duration::from_secs(86400));
@@ -335,18 +335,21 @@ async fn packed(job: &Job, source: &dyn Source, http: &reqwest::Client, all: &[C
         Err(e) => return fail_all(&chs, e),
     };
     let mut done: Vec<&Chapter> = Vec::new();
+    let mut marks: Vec<(u32, String)> = Vec::new();
     for ch in chs {
         if job.cancel.load(Ordering::Relaxed) {
             ev(&ch.id, "cancelled", 0, 0, None, None);
             continue;
         }
         match fetch_pages(job, source, http, ch, None, ev).await {
-            Ok(Some(pages)) => match pages.iter().try_for_each(|p| w.add_page(p)) {
-                Ok(()) => {
+            Ok(Some(pages)) => match (w.pages(), pages.iter().try_for_each(|p| w.add_page(p))) {
+                (start, Ok(())) => {
+                    let label = format!("Chapter {}", ch.number.trim());
+                    marks.push((start, ch.title.as_deref().map(str::trim).filter(|t| !t.is_empty()).map_or(label.clone(), |t| format!("{label} - {t}"))));
                     ev(&ch.id, "packing", pages.len() as u32, pages.len() as u32, None, None);
                     done.push(ch);
                 }
-                Err(e) => return fail_all(&done.iter().copied().chain([ch]).collect::<Vec<_>>(), e),
+                (_, Err(e)) => return fail_all(&done.iter().copied().chain([ch]).collect::<Vec<_>>(), e),
             },
             Ok(None) => ev(&ch.id, "cancelled", 0, 0, None, None),
             Err(e) => ev(&ch.id, "error", 0, 0, None, Some(e)),
@@ -358,7 +361,7 @@ async fn packed(job: &Job, source: &dyn Source, http: &reqwest::Client, all: &[C
     if done.is_empty() {
         return;
     }
-    let xml = build_info(&job.meta, &book, &job.settings, job.rtl(), false, w.pages());
+    let xml = comicinfo::with_bookmarks(build_info(&job.meta, &book, &job.settings, job.rtl(), false, w.pages()), &marks);
     match w.finish(&xml) {
         Ok(()) => done.iter().for_each(|c| ev(&c.id, "done", 1, 1, Some(path.to_string_lossy().into_owned()), None)),
         Err(e) => fail_all(&done, e),
@@ -504,7 +507,7 @@ mod tests {
 
     #[test]
     fn cbz_roundtrip() {
-        let p = std::env::temp_dir().join(format!("manga-tui-{}.cbz", std::process::id()));
+        let p = std::env::temp_dir().join(format!("zorramanga-{}.cbz", std::process::id()));
         write_cbz(&p, &[vec![0x89, b'P', b'N', b'G'], vec![1, 2, 3]], "<ComicInfo/>").unwrap();
         let mut z = zip::ZipArchive::new(std::fs::File::open(&p).unwrap()).unwrap();
         let names: Vec<_> = (0..z.len()).map(|i| z.by_index(i).unwrap().name().to_string()).collect();
@@ -515,7 +518,7 @@ mod tests {
 
     #[tokio::test]
     async fn parallel_pages_match_sequential_in_order() {
-        let dir = std::env::temp_dir().join(format!("manga-tui-pages-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("zorramanga-pages-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let files: Vec<PathBuf> = (0..12u32).map(|i| {
             let (w, h) = if i == 5 { (300, 200) } else { (200 + i * 7, 300) }; // page 5 is a spread: splits in two

@@ -3,7 +3,7 @@ use std::time::Duration;
 
 pub fn client() -> reqwest::Client {
     reqwest::Client::builder()
-        .user_agent("manga-tui/0.1")
+        .user_agent("zorramanga/0.1")
         .timeout(Duration::from_secs(40))
         .build()
         .expect("reqwest client")
@@ -50,7 +50,7 @@ pub async fn post_json(c: &reqwest::Client, url: &str, body: &serde_json::Value,
     resp.json().await.map_err(|e| format!("{what}: invalid JSON ({e})"))
 }
 
-/// Scraped sites reject the default `manga-tui` agent more often than a browser one.
+/// Scraped sites reject the default `zorramanga` agent more often than a browser one.
 pub const BROWSER_UA: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 
 pub async fn get_text(c: &reqwest::Client, url: &str, what: &str) -> Res<String> {

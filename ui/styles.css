@@ -337,6 +337,9 @@ button { cursor: pointer; }
 .check input:checked + .mini { background: var(--aqua); }
 .check input:checked + .mini::after { transform: translateX(18px); background: #fff; }
 .actions { display: flex; gap: 10px; margin-top: 6px; }
+.sheet.update { width: min(420px, calc(100% - 24px)); }
+.sheet.update p { margin: 0 0 14px; font-weight: 600; }
+.sheet.update progress { width: 100%; margin-bottom: 14px; }
 .art-credit { margin: 12px 0 0; font-size: 12px; color: var(--muted); }
 .art-credit a { color: var(--accent-text); font-weight: 700; }
 .tg { padding: 14px 16px; border-radius: 24px; background: var(--surface); display: grid; gap: 10px; }

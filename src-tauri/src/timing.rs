@@ -1,4 +1,4 @@
-//! Phase timing for downloads, enabled with `MANGA_TUI_TIMING=1` (prints a table to stderr).
+//! Phase timing for downloads, enabled with `ZORRAMANGA_TIMING=1` (prints a table to stderr).
 //! Costs one atomic load per call when disabled.
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -11,7 +11,7 @@ static PHASES: Mutex<BTreeMap<&'static str, (Duration, u64, u64)>> = Mutex::new(
 pub fn enabled() -> bool {
     match ENABLED.load(Ordering::Relaxed) {
         2 => {
-            let on = std::env::var_os("MANGA_TUI_TIMING").is_some_and(|v| v != "0");
+            let on = std::env::var_os("ZORRAMANGA_TIMING").is_some_and(|v| v != "0");
             ENABLED.store(on as u8, Ordering::Relaxed);
             on
         }

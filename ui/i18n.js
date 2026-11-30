@@ -12,6 +12,8 @@ const ES = {
   'Automatic (from the series)': 'Automática (según la serie)', 'Right to left': 'De derecha a izquierda', 'Left to right': 'De izquierda a derecha',
   'Grayscale': 'Escala de grises', 'Split spreads': 'Dividir páginas dobles', 'Crop margins': 'Recortar márgenes',
   'Pack all chapters into one book': 'Juntar todos los capítulos en un solo libro',
+  'Notify about minor updates': 'Avisar de actualizaciones menores', 'Update': 'Actualizar', 'Later': 'Más tarde',
+  'Could not update': 'No se pudo actualizar', 'Download the new version from the releases page': 'Descarga la nueva versión desde la página de versiones',
   'Prefer ListadoManga for Spanish details': 'Preferir ListadoManga para detalles en español',
   'Telegram': 'Telegram', 'Eurocomics volumes come from a Telegram channel, read with your own account.': 'Los tomos de Eurocomics vienen de un canal de Telegram, leído con tu propia cuenta.',
   'Channel names': 'Nombres de canales', 'One channel or group name per line.': 'Un nombre de canal o grupo por línea.',
@@ -70,8 +72,8 @@ const ES = {
   'API ID': 'API ID', 'API hash': 'API hash',
   // wizard
   'Welcome!': '¡Bienvenido!', 'Hi! I will help you set things up. It takes about a minute.': '¡Hola! Te ayudaré a configurarlo. Lleva un minuto.',
-  'Manga tui finds a manga, lets you pick chapters, and saves them as files for your e-reader or any comic app. I will ask a few quick questions. You can change every answer later in Settings.':
-    'Manga tui busca un manga, te deja elegir capítulos y los guarda como archivos para tu lector electrónico o cualquier app de cómics. Te haré unas preguntas rápidas. Puedes cambiar cada respuesta luego en Ajustes.',
+  'ZorraManga finds a manga, lets you pick chapters, and saves them as files for your e-reader or any comic app. I will ask a few quick questions. You can change every answer later in Settings.':
+    'ZorraManga busca un manga, te deja elegir capítulos y los guarda como archivos para tu lector electrónico o cualquier app de cómics. Te haré unas preguntas rápidas. Puedes cambiar cada respuesta luego en Ajustes.',
   'Where should downloads go?': '¿Dónde se guardan las descargas?', 'Pick a folder you can find again, like Documents.': 'Elige una carpeta que sepas encontrar, como Documentos.',
   'What do you read on?': '¿En qué lees?', 'Kobo readers get pages sized to fit their screen.': 'En los Kobo las páginas se ajustan al tamaño de su pantalla.',
   'A phone, tablet or computer (no changes)': 'Móvil, tableta u ordenador (sin cambios)', 'Not sure? Keep the first choice. Pages stay as they are.': '¿No estás seguro? Deja la primera opción. Las páginas quedan como están.',
@@ -124,6 +126,8 @@ const PAT = [
   [/^Telegram sent a code( to .+)?\. Look for it in your Telegram app\.$/, (m) => `Telegram envió un código${m[1] ? m[1].replace(' to ', ' a ') : ''}. Búscalo en tu app de Telegram.`],
   [/^(\d+) by (\d+)$/, (m) => `${m[1]} por ${m[2]}`],
   [/^(.+) \((\d+) by (\d+)\)$/, (m) => `${m[1]} (${m[2]} por ${m[3]})`],
+  [/^ZorraManga (\S+) is available\. Download and install now\?$/, (m) => `ZorraManga ${m[1]} está disponible. ¿Descargar e instalar ahora?`],
+  [/^Version (\S+)$/, (m) => `Versión ${m[1]}`],
   [/^Unknown language$/, () => 'Idioma desconocido'],
   [/^(.+), (\d+ (?:chapter|page|volume)s?)$/, (m) => `${tr(m[1])}, ${tr(m[2])}`],
 ];
