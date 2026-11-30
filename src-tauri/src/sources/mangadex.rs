@@ -263,10 +263,10 @@ mod tests {
     #[test]
     fn feed_fixture_dedups_and_skips_external() {
         let v: Value = serde_json::from_str(r#"{"data":[
-          {"id":"a","attributes":{"volume":"1","chapter":"0.01","title":"Black","externalUrl":null,"pages":94}},
-          {"id":"b","attributes":{"volume":"1","chapter":"0.01","title":"Dup","externalUrl":null,"pages":90}},
-          {"id":"c","attributes":{"volume":null,"chapter":"2","title":"","externalUrl":"https://x","pages":3}},
-          {"id":"d","attributes":{"volume":null,"chapter":null,"title":"","externalUrl":null,"pages":5}}]}"#).unwrap();
+          {"id":"a","attributes":{"volume":"1","chapter":"0.01","title":"Black","externalUrl":null,"translatedLanguage":"en","pages":94}},
+          {"id":"b","attributes":{"volume":"1","chapter":"0.01","title":"Dup","externalUrl":null,"translatedLanguage":"en","pages":90}},
+          {"id":"c","attributes":{"volume":null,"chapter":"2","title":"","externalUrl":"https://x","translatedLanguage":"en","pages":3}},
+          {"id":"d","attributes":{"volume":null,"chapter":null,"title":"","externalUrl":null,"translatedLanguage":"en","pages":5}}]}"#).unwrap();
         let c = parse_feed(&v);
         assert_eq!(c.len(), 2);
         assert_eq!((c[0].id.as_str(), c[0].volume.as_deref(), c[0].pages), ("a", Some("1"), Some(94)));
