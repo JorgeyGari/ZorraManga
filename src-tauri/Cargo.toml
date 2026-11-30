@@ -1,11 +1,11 @@
 [package]
-name = "manga-tui"
+name = "zorramanga"
 version = "0.1.0"
 edition = "2021"
 description = "Manga downloader: AniList metadata, multiple sources, Kobo-ready CBZ"
 
 [lib]
-name = "manga_tui_lib"
+name = "zorramanga_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

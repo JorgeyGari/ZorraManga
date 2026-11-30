@@ -105,7 +105,7 @@ struct TempDir(PathBuf);
 
 impl TempDir {
     fn create(root: &Path, name: &str) -> Res<Self> {
-        let base = root.join(".manga-tui-tmp");
+        let base = root.join(".zorramanga-tmp");
         // A killed or crashed run never runs Drop: sweep scratch folders untouched for a day.
         for e in std::fs::read_dir(&base).into_iter().flatten().flatten() {
             let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d > std::time::Duration::from_secs(86400));
@@ -507,7 +507,7 @@ mod tests {
 
     #[test]
     fn cbz_roundtrip() {
-        let p = std::env::temp_dir().join(format!("manga-tui-{}.cbz", std::process::id()));
+        let p = std::env::temp_dir().join(format!("zorramanga-{}.cbz", std::process::id()));
         write_cbz(&p, &[vec![0x89, b'P', b'N', b'G'], vec![1, 2, 3]], "<ComicInfo/>").unwrap();
         let mut z = zip::ZipArchive::new(std::fs::File::open(&p).unwrap()).unwrap();
         let names: Vec<_> = (0..z.len()).map(|i| z.by_index(i).unwrap().name().to_string()).collect();
@@ -518,7 +518,7 @@ mod tests {
 
     #[tokio::test]
     async fn parallel_pages_match_sequential_in_order() {
-        let dir = std::env::temp_dir().join(format!("manga-tui-pages-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("zorramanga-pages-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let files: Vec<PathBuf> = (0..12u32).map(|i| {
             let (w, h) = if i == 5 { (300, 200) } else { (200 + i * 7, 300) }; // page 5 is a spread: splits in two

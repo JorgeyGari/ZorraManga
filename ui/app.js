@@ -852,7 +852,7 @@ function openWizard() {
   const devs = [['', 'A phone, tablet or computer (no changes)'], ...S.devices.map((d) => [d.id, `${d.name} (${d.width} by ${d.height})`])];
   const steps = [
     { title: 'Welcome!', cycle: 'idle', say: 'Hi! I will help you set things up. It takes about a minute.',
-      body: () => [h('p', { text: 'Manga tui finds a manga, lets you pick chapters, and saves them as files for your e-reader or any comic app. I will ask a few quick questions. You can change every answer later in Settings.' }),
+      body: () => [h('p', { text: 'ZorraManga finds a manga, lets you pick chapters, and saves them as files for your e-reader or any comic app. I will ask a few quick questions. You can change every answer later in Settings.' }),
         h('div', { class: 'wz-langs', role: 'group', 'aria-label': 'Language' }, [['en', 'English'], ['es', 'Español']].map(([l, name]) => h('button', {
           type: 'button', class: 'pill small ' + (uiLang() === l ? 'primary' : 'ghost'), lang: l, text: name, 'aria-pressed': String(uiLang() === l),
           onclick: () => { setUiLang(l); w.lang = l; render(); },

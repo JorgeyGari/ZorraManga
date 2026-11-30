@@ -70,8 +70,8 @@ const ES = {
   'API ID': 'API ID', 'API hash': 'API hash',
   // wizard
   'Welcome!': '¡Bienvenido!', 'Hi! I will help you set things up. It takes about a minute.': '¡Hola! Te ayudaré a configurarlo. Lleva un minuto.',
-  'Manga tui finds a manga, lets you pick chapters, and saves them as files for your e-reader or any comic app. I will ask a few quick questions. You can change every answer later in Settings.':
-    'Manga tui busca un manga, te deja elegir capítulos y los guarda como archivos para tu lector electrónico o cualquier app de cómics. Te haré unas preguntas rápidas. Puedes cambiar cada respuesta luego en Ajustes.',
+  'ZorraManga finds a manga, lets you pick chapters, and saves them as files for your e-reader or any comic app. I will ask a few quick questions. You can change every answer later in Settings.':
+    'ZorraManga busca un manga, te deja elegir capítulos y los guarda como archivos para tu lector electrónico o cualquier app de cómics. Te haré unas preguntas rápidas. Puedes cambiar cada respuesta luego en Ajustes.',
   'Where should downloads go?': '¿Dónde se guardan las descargas?', 'Pick a folder you can find again, like Documents.': 'Elige una carpeta que sepas encontrar, como Documentos.',
   'What do you read on?': '¿En qué lees?', 'Kobo readers get pages sized to fit their screen.': 'En los Kobo las páginas se ajustan al tamaño de su pantalla.',
   'A phone, tablet or computer (no changes)': 'Móvil, tableta u ordenador (sin cambios)', 'Not sure? Keep the first choice. Pages stay as they are.': '¿No estás seguro? Deja la primera opción. Las páginas quedan como están.',

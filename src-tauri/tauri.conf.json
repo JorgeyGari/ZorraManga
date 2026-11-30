@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "manga-tui",
+  "productName": "ZorraManga",
   "version": "0.1.0",
-  "identifier": "dev.zen.manga-tui",
+  "identifier": "dev.zen.zorramanga",
   "build": {
     "frontendDist": "../ui"
   },
@@ -10,7 +10,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "manga-tui",
+        "title": "ZorraManga",
         "width": 1200,
         "height": 800
       }

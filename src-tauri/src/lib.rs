@@ -266,6 +266,25 @@ fn work_around_webkit_gpu_crash() {
     }
 }
 
+/// Copies files from the pre-rename config dir when the new one has no settings yet.
+fn migrate_old_config(new_dir: &std::path::Path) -> std::io::Result<()> {
+    if new_dir.join("settings.json").exists() {
+        return Ok(());
+    }
+    let Some(old_dir) = new_dir.parent().map(|p| p.join("dev.zen.manga-tui")) else { return Ok(()) };
+    if !old_dir.is_dir() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(new_dir)?;
+    for e in std::fs::read_dir(&old_dir)? {
+        let e = e?;
+        if e.file_type()?.is_file() {
+            std::fs::copy(e.path(), new_dir.join(e.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
 pub fn run() {
     #[cfg(target_os = "linux")]
     work_around_webkit_gpu_crash();
@@ -274,10 +293,14 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dl = app.path().download_dir().unwrap_or_else(|_| PathBuf::from("."));
-            let path = app.path().app_config_dir()?.join("settings.json");
+            let config_dir = app.path().app_config_dir()?;
+            // The identifier changed (dev.zen.manga-tui -> dev.zen.zorramanga): carry settings and the Telegram session over once.
+            if let Err(e) = migrate_old_config(&config_dir) {
+                eprintln!("Could not copy the old manga-tui settings: {e}");
+            }
+            let path = config_dir.join("settings.json");
             let s = settings::load(&path, settings::defaults(&dl));
             let client = http::client();
-            let config_dir = app.path().app_config_dir()?;
             let creds = s.telegram_api_id.zip(s.telegram_api_hash.clone());
             let tg = Arc::new(telegram::Telegram::new(config_dir, creds, s.telegram_channels.clone()));
             if s.telegram_api_id.is_some() {
@@ -318,7 +341,7 @@ pub fn run() {
             set_settings
         ])
         .run(tauri::generate_context!())
-        .expect("error while running manga-tui");
+        .expect("error while running ZorraManga");
 }
 
 #[cfg(test)]

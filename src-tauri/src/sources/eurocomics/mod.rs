@@ -582,7 +582,7 @@ mod tests {
     }
 
     /// Live: needs TG_API_ID and TG_API_HASH plus a session created by the app (log in from Settings first;
-    /// TG_SESSION_DIR overrides ~/.config/dev.zen.manga-tui). Close the app first: one session, one client.
+    /// TG_SESSION_DIR overrides ~/.config/dev.zen.zorramanga). Close the app first: one session, one client.
     /// Run: `TG_API_ID=.. TG_API_HASH=.. cargo test live_hayate -- --ignored --nocapture`
     #[tokio::test]
     #[ignore]
@@ -590,7 +590,7 @@ mod tests {
         let id: i32 = std::env::var("TG_API_ID").expect("TG_API_ID").parse().expect("numeric TG_API_ID");
         let hash = std::env::var("TG_API_HASH").expect("TG_API_HASH");
         let dir = std::env::var("TG_SESSION_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| {
-            std::path::PathBuf::from(std::env::var("HOME").expect("HOME")).join(".config/dev.zen.manga-tui")
+            std::path::PathBuf::from(std::env::var("HOME").expect("HOME")).join(".config/dev.zen.zorramanga")
         });
         let tg = Arc::new(Telegram::new(dir, Some((id, hash)), crate::model::default_channels()));
         let st = tg.status().await;
