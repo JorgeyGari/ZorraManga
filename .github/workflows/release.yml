@@ -41,8 +41,28 @@ jobs:
       - run: cargo test
       - run: cargo clippy --all-targets -- -D warnings
 
-  release:
+  # One draft, created once: tauri-action can't find drafts by tag, so parallel matrix jobs would each create their own.
+  create-release:
     needs: verify
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    outputs:
+      id: ${{ steps.create.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: create
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAJOR: ${{ needs.verify.outputs.major }}
+        run: |
+          if [ "$MAJOR" = true ]; then cp "docs/releases/$GITHUB_REF_NAME.md" body.md
+          else echo "ZorraManga $GITHUB_REF_NAME. Installed apps update from Settings." > body.md; fi
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$GITHUB_REF_NAME" -f name="ZorraManga $GITHUB_REF_NAME" -F body=@body.md -F draft=true --jq .id)
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: create-release
     permissions:
       contents: write
     strategy:
@@ -59,11 +79,6 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
-      - name: Release body
-        shell: bash
-        run: |
-          if [ "${{ needs.verify.outputs.major }}" = true ]; then cp "docs/releases/$GITHUB_REF_NAME.md" body.md
-          else echo "ZorraManga $GITHUB_REF_NAME. Installed apps update from Settings." > body.md; fi
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -71,31 +86,29 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: src-tauri
-          tagName: ${{ github.ref_name }}
-          releaseName: 'ZorraManga v__VERSION__'
-          releaseBodyPath: body.md
-          releaseDraft: true
+          releaseId: ${{ needs.create-release.outputs.id }}
           includeUpdaterJson: true
           args: ${{ runner.os == 'Linux' && '--bundles appimage,deb' || '--bundles nsis,msi' }}
 
   # Draft releases are invisible to releases/latest/download/latest.json, so users
   # only see the release once both platforms are built and signed.
   check-release:
-    needs: release
+    needs: [create-release, release]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      GH_REPO: ${{ github.repository }}
+      ID: ${{ needs.create-release.outputs.id }}
     steps:
       - name: Verify latest.json
         run: |
           set -eu
-          gh release download "$GITHUB_REF_NAME" -p latest.json
+          asset=$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID/assets" --jq '.[] | select(.name == "latest.json") | .id')
+          gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > latest.json
           jq -e --arg v "${GITHUB_REF_NAME#v}" '
             .version == $v and
             ([.platforms["linux-x86_64"], .platforms["windows-x86_64"]]
               | all(.[]; (.signature // "") != "" and (.url // "") != ""))' latest.json
       - name: Publish
-        run: gh release edit "$GITHUB_REF_NAME" --draft=false
+        run: gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$ID" -F draft=false
