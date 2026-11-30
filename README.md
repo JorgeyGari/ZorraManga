@@ -98,3 +98,20 @@ Stock Kobo firmware shows the *file name* as the title and ignores `ComicInfo.xm
 `get_metadata` merges providers per field: ListadoManga (Spanish editions; used first when the download language is `es` and `preferListadoManga` is on) > AniList > MyAnimeList (Jikan).
 Each field records its provider in `fieldSources`. The ListadoManga title index is cached 7 days in the app cache dir.
 ISBNs per volume come best-effort from OpenLibrary, then Google Books (30-day cache). Downloads write a full `ComicInfo.xml` per chapter and `cover.jpg` in the series folder.
+
+## Releasing
+
+Maintainer notes.
+
+1. Bump `version` in `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json` (same value; follow semver, a major bump prompts every user to update).
+2. Commit, then tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`. The `Release` workflow builds the AppImage, deb, NSIS and MSI bundles and publishes them with `latest.json` to a GitHub Release.
+
+The updater artifacts are signed. Set the repo secret once (the key has no password, so `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` is left unset; GitHub rejects empty secrets, and the workflow then passes an empty password):
+
+```sh
+gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/zorramanga.key
+```
+
+If you ever regenerate the key with a password, also run `gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+
+The private key lives at `~/.tauri/zorramanga.key` (never in the repo); only the public key is in `tauri.conf.json`. Back it up somewhere safe: if it is lost, no installed client can verify a new update and users must reinstall by hand.
