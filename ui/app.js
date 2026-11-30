@@ -1,5 +1,6 @@
 import { invoke, listen, mocked, openExternal } from './api.js';
 import { startI18n, setUiLang, uiLang } from './i18n.js';
+import { mascot } from './mascot.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -804,7 +805,9 @@ function closeSheet() {
 }
 $('#closeSheet').addEventListener('click', closeSheet);
 $('#backdrop').addEventListener('click', closeSheet);
-$('#artCredit').addEventListener('click', (e) => { e.preventDefault(); openExternal('https://opengameart.org/content/little-witch-0'); });
+$('#mascotCredit').textContent = mascot.credit;
+$('#artCredit').hidden = !mascot.creditUrl;
+$('#artCredit').addEventListener('click', (e) => { e.preventDefault(); if (mascot.creditUrl) openExternal(mascot.creditUrl); });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if ($('#sheet').classList.contains('open')) closeSheet();
