@@ -35,17 +35,19 @@ Copy the files into `ui/art/private/` (create it). Nothing there is ever tracked
 
 ## Releases
 
-`release.yml` clones the private repo and copies it into `ui/art/private/` before building, when the `ART_REPO_TOKEN` secret exists. Without the secret the release uses Adventure Girl.
+`release.yml` clones the private repo over SSH and copies it into `ui/art/private/` before building, when the `ART_DEPLOY_KEY` secret exists. Without the secret the release uses Adventure Girl. CI (`ci.yml`) never fetches the art.
 
-One-time setup:
+One-time setup (already done for `JorgeyGari/zorramanga-art`):
 
 ```
-gh repo create JorgeyGari/zorramanga-art --private --clone
+gh repo create JorgeyGari/zorramanga-art --private
 # add the sheets + mascot.json at the repo root, commit, push
+
+# gh cannot create fine-grained tokens, so use a read-only deploy key on the art repo:
+ssh-keygen -t ed25519 -N '' -f /tmp/zm-art-key -C zorramanga-ci
+gh repo deploy-key add /tmp/zm-art-key.pub -R JorgeyGari/zorramanga-art -t ci-read   # no --allow-write
+gh secret set ART_DEPLOY_KEY -R JorgeyGari/ZorraManga < /tmp/zm-art-key
+shred -u /tmp/zm-art-key /tmp/zm-art-key.pub
 ```
 
-Then create a fine-grained personal access token (GitHub, Settings, Developer settings): resource owner `JorgeyGari`, **only** repository `zorramanga-art`, permission *Contents: Read-only*. Store it:
-
-```
-gh secret set ART_REPO_TOKEN --repo JorgeyGari/ZorraManga
-```
+To rotate, delete the deploy key (`gh repo deploy-key list|delete`) and repeat the last four commands.
