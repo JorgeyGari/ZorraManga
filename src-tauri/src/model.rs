@@ -85,6 +85,12 @@ pub struct Settings {
     /// Also offer same-major (minor/patch) updates; by default only new major versions are offered.
     #[serde(default)]
     pub minor_updates: bool,
+    /// Show 18+ manga in search. Off until the user opts in.
+    #[serde(default)]
+    pub show_adult: bool,
+    /// Hide Ecchi-tagged manga in search, even when 18+ is shown.
+    #[serde(default)]
+    pub hide_ecchi: bool,
 }
 
 fn yes() -> bool {

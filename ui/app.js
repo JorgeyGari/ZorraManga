@@ -136,9 +136,11 @@ function cover(m) {
 /* ---------- views, dock ---------- */
 function setView(v) {
   $('#v-search').hidden = v !== 'search';
+  $('#v-book').hidden = v !== 'book';
   $('#v-queue').hidden = v !== 'queue';
+  const dock = v === 'book' ? 'search' : v; // the open book belongs to browsing
   document.querySelectorAll('.dbtn[data-go]').forEach((b) => {
-    if (b.dataset.go === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    if (b.dataset.go === dock) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
   $('#main').scrollTop = 0; scrollTo(0, 0);
 }
@@ -235,19 +237,54 @@ function renderResults() {
     S.hasNext && h('button', { type: 'button', class: 'pill more', text: 'Show more results', onclick: () => search(S.page + 1) }));
 }
 
-/* ---------- detail panel ---------- */
+/* ---------- open book (details) + panel (sources, chapters, download) ---------- */
 function selectManga(m) {
+  if (S.manga?.id === m.id) return openBook();
   S.manga = m; S.sources = null; S.src = -1; S.chapters = null; S.sel = new Set(); S.last = -1; S.meta = null;
   document.querySelectorAll('.tile').forEach((t) => {
     const on = t.dataset.id == m.id;
     t.classList.toggle('sel', on);
     t.setAttribute('aria-pressed', String(on));
   });
+  renderBook();
   renderPanel();
-  openPanel();
-  if (narrow.matches) $('.p-back').focus();
+  openBook();
   loadSources();
   loadMeta();
+}
+
+// The shelf hides while a book is open; closing restores the shelf where the user left it.
+function openBook() {
+  if ($('#v-book').hidden && !$('#v-search').hidden) S.shelfY = scrollY || $('#main').scrollTop;
+  setView('book');
+  closePanel();
+  $('#h-title').focus();
+}
+function closeBook() {
+  setView('search');
+  scrollTo(0, S.shelfY || 0); $('#main').scrollTop = S.shelfY || 0;
+  $('#results .sel')?.focus({ preventScroll: true });
+}
+
+function renderBook() {
+  const m = S.manga;
+  put($('#v-book'),
+    h('div', { class: 'book-bar' },
+      h('button', { type: 'button', class: 'pill ghost small', text: 'Back to shelf', onclick: closeBook }),
+      h('button', { type: 'button', class: 'pill primary small choose', text: 'Choose chapters', onclick: () => { openPanel(); ($('#sources .src') || $('.p-back'))?.focus(); } })),
+    h('div', { class: 'spread swap' },
+      h('div', { class: 'leaf leaf-l' },
+        h('div', { class: 'plate' }, cover(m)),
+        h('section', { class: 'sec', id: 'vols', 'aria-labelledby': 'h-vol', hidden: true }, h('h3', { id: 'h-vol', text: 'Volumes' }), h('div', { id: 'volbox' }))),
+      h('div', { class: 'leaf leaf-r' },
+        h('h2', { id: 'h-title', tabindex: '-1', text: m.title }), h('p', { class: 'native', id: 'h-native', lang: 'ja', text: m.titleNative || '' }),
+        h('div', { class: 'chips', id: 'h-chips' }),
+        h('div', { class: 'syn', id: 'syn' }),
+        h('section', { class: 'sec', 'aria-labelledby': 'h-det' }, h('h3', { id: 'h-det', text: 'Details' }), h('div', { id: 'details' }))),
+      // the shut cover that turns open on the spine; replays whenever the view is shown again
+      h('div', { class: 'flap', 'aria-hidden': 'true' }, cover(m))));
+  paintHero(m.title, m.titleNative, m.status, m.year, plain(m.description));
+  renderDetails(); renderVolumes();
 }
 
 function renderPanel() {
@@ -255,39 +292,28 @@ function renderPanel() {
   const m = S.manga;
   if (!m) {
     return p.replaceChildren(h('div', { class: 'p-empty' }, h('h2', { text: 'Nothing selected yet' }),
-      h('p', { text: 'Pick a cover to see its synopsis, sources and chapters here.' })));
+      h('p', { text: 'Pick a book to see its sources and chapters here.' })));
   }
   p.replaceChildren(
-    h('button', { type: 'button', class: 'pill ghost small p-back', text: 'Back to results', onclick: () => { closePanel(); $('#results .sel')?.focus(); } }),
+    h('button', { type: 'button', class: 'pill ghost small p-back', text: 'Back', onclick: () => { closePanel(); ($('#v-book:not([hidden]) .choose') || $('#results .sel'))?.focus(); } }),
     h('div', { class: 'p-scroll swap' },
-      h('div', { class: 'hero' },
-        h('div', { class: 'cover-wrap' }, cover(m)),
-        h('div', {}, h('h2', { id: 'h-title', text: m.title }), h('p', { class: 'native', id: 'h-native', lang: 'ja', text: m.titleNative || '' }),
-          h('div', { class: 'chips', id: 'h-chips' })),
-        h('div', { class: 'syn', id: 'syn' })),
-      h('section', { class: 'sec', 'aria-labelledby': 'h-det' }, h('h3', { id: 'h-det', text: 'Details' }), h('div', { id: 'details' })),
-      h('section', { class: 'sec', id: 'vols', 'aria-labelledby': 'h-vol', hidden: true }, h('h3', { id: 'h-vol', text: 'Volumes' }), h('div', { id: 'volbox' })),
+      h('div', { class: 'p-head' }, cover(m),
+        h('div', {}, h('h2', { id: 'p-title', text: m.title }), h('button', { type: 'button', class: 'link', text: 'Show details', onclick: openBook }))),
       h('section', { class: 'sec', 'aria-labelledby': 'h-src' }, h('h3', { id: 'h-src', text: 'Sources' }), h('div', { id: 'sources' })),
       h('section', { class: 'sec', 'aria-labelledby': 'h-ch' }, h('h3', { id: 'h-ch', text: 'Chapters' }), h('div', { id: 'chapters' }))),
     h('div', { class: 'p-foot' },
       h('label', { class: 'check', id: 'packRow', hidden: true }, h('input', { type: 'checkbox', id: 'pack', checked: !!S.settings?.packSingle, onchange: syncChapters }), h('span', { class: 'mini' }), 'Pack into one book'),
       h('label', { class: 'split', id: 'splitRow', hidden: true }, 'Large selection: split into ', h('select', { id: 'parts' })),
       h('button', { type: 'button', id: 'dl', class: 'pill primary', onclick: download })));
-  paintHero(m.title, m.titleNative, m.status, m.year, plain(m.description));
-  renderDetails(); renderVolumes(); renderSources(); renderChapters();
+  renderSources(); renderChapters();
 }
 
 function paintHero(title, native, status, year, summary) {
   $('#h-title').textContent = title;
+  $('#p-title') && ($('#p-title').textContent = title);
   $('#h-native').textContent = native || '';
   $('#h-chips').replaceChildren(...[nice(status), year].filter(Boolean).map((t) => h('span', { class: 'chip', text: String(t) })));
-  const syn = summary || 'No synopsis available.';
-  const long = syn.length > 220;
-  const el = h('p', { class: 'synopsis' + (long ? ' clamp' : ''), text: syn });
-  put($('#syn'), el, long && h('button', {
-    type: 'button', class: 'link', text: 'Read more', 'aria-expanded': 'false',
-    onclick: (e) => { const open = el.classList.toggle('clamp') === false; e.target.textContent = open ? 'Show less' : 'Read more'; e.target.setAttribute('aria-expanded', String(open)); },
-  }));
+  put($('#syn'), h('p', { class: 'synopsis', text: summary || 'No synopsis available.' }));
 }
 
 /* ---------- merged metadata ---------- */
@@ -811,7 +837,7 @@ function openSheet(section) {
   f.lang.value = s.lang;
   f.rtl.value = s.rtl == null ? 'auto' : s.rtl ? 'rtl' : 'ltr';
   f.uiLang.value = uiLang();
-  for (const k of ['grayscale', 'splitSpreads', 'cropMargins', 'preferListadoManga', 'packSingle', 'minorUpdates']) f[k].checked = !!s[k];
+  for (const k of ['grayscale', 'splitSpreads', 'cropMargins', 'preferListadoManga', 'packSingle', 'minorUpdates', 'showAdult', 'hideEcchi']) f[k].checked = !!s[k];
   f.telegramChannels.value = (s.telegramChannels || []).join('\n');
   f.suwayomiUrl.value = s.suwayomiUrl || ''; f.batoUrl.value = s.batoUrl || '';
   $('#settingsBtn').setAttribute('aria-expanded', 'true');
@@ -847,6 +873,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if ($('#sheet').classList.contains('open')) closeSheet();
   else if (narrow.matches && S.panelOpen) closePanel();
+  else if (!$('#v-book').hidden) closeBook();
 });
 $('#settingsForm').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -855,7 +882,7 @@ $('#settingsForm').addEventListener('submit', async (e) => {
     ...S.settings, // keeps fields this form does not edit
     outputDir: f.outputDir.value.trim(), device: f.device.value, lang: f.lang.value,
     rtl: f.rtl.value === 'auto' ? null : f.rtl.value === 'rtl',
-    grayscale: f.grayscale.checked, splitSpreads: f.splitSpreads.checked, cropMargins: f.cropMargins.checked, preferListadoManga: f.preferListadoManga.checked, packSingle: f.packSingle.checked, minorUpdates: f.minorUpdates.checked,
+    grayscale: f.grayscale.checked, splitSpreads: f.splitSpreads.checked, cropMargins: f.cropMargins.checked, preferListadoManga: f.preferListadoManga.checked, packSingle: f.packSingle.checked, minorUpdates: f.minorUpdates.checked, showAdult: f.showAdult.checked, hideEcchi: f.hideEcchi.checked,
     telegramChannels: parseChannels(f.telegramChannels.value), suwayomiUrl: f.suwayomiUrl.value.trim(), batoUrl: f.batoUrl.value.trim(),
   };
   // Telegram keys change only through tg_set_credentials; the backend keeps the stored ones.
@@ -878,7 +905,7 @@ function openWizard() {
   if ($('#wizard')) return;
   const opener = document.activeElement;
   const s = S.settings;
-  const w = { i: 0, outputDir: s.outputDir || '', device: s.device || '', lang: s.lang || 'en', rtl: s.rtl ?? null, pack: !!s.packSingle };
+  const w = { i: 0, outputDir: s.outputDir || '', device: s.device || '', lang: s.lang || 'en', rtl: s.rtl ?? null, pack: !!s.packSingle, adult: !!s.showAdult };
   const sel = (key, opts) => {
     const el = h('select', { 'aria-labelledby': 'wzTitle', onchange: () => { w[key] = el.value; } }, opts.map(([v, t]) => h('option', { value: v, text: t })));
     el.value = w[key];
@@ -910,10 +937,14 @@ function openWizard() {
       body: () => [h('p', { text: 'When you download several chapters at once, I can save them in a single book.' }), h('div', { class: 'wz-opts', role: 'radiogroup', 'aria-labelledby': 'wzTitle' },
         [[false, 'One file per chapter', 'Easy to read one by one, and to delete or share a single chapter.'], [true, 'One single book', 'All the chapters you pick go into one file, in reading order.']].map(([v, t, d]) => h('label', { class: 'wz-opt' },
           h('input', { type: 'radio', name: 'wzpack', checked: w.pack === v, onchange: () => { w.pack = v; } }), h('span', {}, h('strong', { text: t }), h('small', { text: d })))))] },
+    { title: 'Show 18+ manga?', cycle: 'melee', say: 'Only if you are an adult.',
+      body: () => [h('p', { text: 'Search can hide manga rated 18+. The default is to hide them.' }), h('div', { class: 'wz-opts', role: 'radiogroup', 'aria-labelledby': 'wzTitle' },
+        [[false, 'No, hide 18+', 'Search shows only all-ages manga.'], [true, 'Yes, I am 18 or older', 'Search also shows adult manga.']].map(([v, t, d]) => h('label', { class: 'wz-opt' },
+          h('input', { type: 'radio', name: 'wzadult', checked: w.adult === v, onchange: () => { w.adult = v; } }), h('span', {}, h('strong', { text: t }), h('small', { text: d })))))] },
     { title: 'All set!', cycle: 'jump', say: 'Yay! Go find something good to read.', party: true,
       body: () => h('ul', { class: 'wz-sum' }, [
         ['Save to', w.outputDir || 'Not chosen'], ['Device', devs.find(([v]) => v === w.device)?.[1] || w.device],
-        ['Language', langName(w.lang)], ['Reading', RTL.find(([v]) => v === w.rtl)[1]], ['Chapters saved as', w.pack ? 'One single book' : 'One file per chapter'],
+        ['Language', langName(w.lang)], ['Reading', RTL.find(([v]) => v === w.rtl)[1]], ['Chapters saved as', w.pack ? 'One single book' : 'One file per chapter'], ['18+ manga', w.adult ? 'Shown' : 'Hidden'],
       ].map(([k, v]) => h('li', {}, h('span', { class: 'hint', text: k }), h('strong', { text: v })))) },
   ];
   const say = h('p', { class: 'wz-say', 'aria-live': 'polite' });
@@ -949,7 +980,7 @@ function openWizard() {
     opener?.focus?.();
   }
   async function finish() {
-    const out = { ...S.settings, outputDir: w.outputDir, device: w.device, lang: w.lang, rtl: w.rtl, packSingle: w.pack };
+    const out = { ...S.settings, outputDir: w.outputDir, device: w.device, lang: w.lang, rtl: w.rtl, packSingle: w.pack, showAdult: w.adult };
     delete out.telegramApiId; delete out.telegramApiHash; delete out.eurocomicsUrl; delete out.telegramChannel;
     try {
       await invoke('set_settings', { settings: out });
@@ -1016,7 +1047,7 @@ renderEmpty(); loadFeed(); renderPanel(); setView('search'); syncPanel();
 $('#queue').append(h('div', { class: 'empty', id: 'queue-empty' }, h('h2', { text: 'Nothing downloading yet' }),
   h('p', { text: 'Pick a manga, choose its chapters, then press Download.' })));
 listen('download-progress', onProgress);
-S.settings = { outputDir: '', device: '', grayscale: true, splitSpreads: true, cropMargins: true, rtl: null, preferListadoManga: true, lang: 'en', telegramChannels: ['Eurocomicsss', 'Junior'], suwayomiUrl: '', batoUrl: '' };
+S.settings = { outputDir: '', device: '', grayscale: true, splitSpreads: true, cropMargins: true, rtl: null, preferListadoManga: true, showAdult: false, hideEcchi: false, lang: 'en', telegramChannels: ['Eurocomicsss', 'Junior'], suwayomiUrl: '', batoUrl: '' };
 try {
   [S.settings, S.devices] = await Promise.all([invoke('get_settings'), invoke('list_devices')]);
 } catch (e) {

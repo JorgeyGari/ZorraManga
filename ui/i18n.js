@@ -5,7 +5,6 @@ const ES = {
   'Demo data': 'Datos de ejemplo', 'No backend found, showing sample data': 'No hay backend, se muestran datos de ejemplo',
   'Search manga': 'Buscar manga', 'Search manga by title': 'Buscar manga por título', 'Search': 'Buscar', 'Sources': 'Fuentes',
   'Downloads': 'Descargas', 'Settings': 'Ajustes', 'Dark mode': 'Modo oscuro', 'Setup guide': 'Guía de configuración', 'Main': 'Principal',
-  'Manga details': 'Detalles del manga',
   // settings sheet
   'Output folder': 'Carpeta de destino', 'No folder chosen': 'Ninguna carpeta elegida', 'Choose folder': 'Elegir carpeta',
   'Kobo device': 'Dispositivo Kobo', 'Language': 'Idioma', 'Interface language': 'Idioma de la interfaz', 'Reading direction': 'Dirección de lectura',
@@ -38,9 +37,10 @@ const ES = {
   'Gathering details…': 'Reuniendo detalles…', 'Reading the credits…': 'Leyendo los créditos…', 'Checking the editions…': 'Revisando las ediciones…',
   'Filling the shelves…': 'Llenando las estanterías…', 'Picking a few favourites…': 'Eligiendo algunos favoritos…',
   // panel
-  'Nothing selected yet': 'Nada seleccionado todavía', 'Pick a cover to see its synopsis, sources and chapters here.': 'Elige una portada para ver aquí su sinopsis, fuentes y capítulos.',
-  'Back to results': 'Volver a los resultados', 'Details': 'Detalles', 'Volumes': 'Tomos', 'Chapters': 'Capítulos', 'No synopsis available.': 'No hay sinopsis disponible.',
-  'Read more': 'Leer más', 'Show less': 'Mostrar menos', 'No manga selected': 'Ningún manga seleccionado',
+  'Nothing selected yet': 'Nada seleccionado todavía', 'Pick a book to see its sources and chapters here.': 'Elige un libro para ver aquí sus fuentes y capítulos.',
+  'Back to shelf': 'Volver a la estantería', 'Choose chapters': 'Elegir capítulos', 'Show details': 'Ver detalles', 'Sources and chapters': 'Fuentes y capítulos',
+  'Details': 'Detalles', 'Volumes': 'Tomos', 'Chapters': 'Capítulos', 'No synopsis available.': 'No hay sinopsis disponible.',
+  'No manga selected': 'Ningún manga seleccionado',
   'Search and pick a manga to see where it is available.': 'Busca y elige un manga para ver dónde está disponible.',
   'Gathering manga details': 'Reuniendo detalles del manga', 'Could not load details': 'No se pudieron cargar los detalles', 'The basic info above is still shown': 'La información básica de arriba sigue visible',
   'Title': 'Título', 'Original title': 'Título original', 'Synopsis': 'Sinopsis', 'Authors': 'Autores', 'Artists': 'Dibujantes', 'Publisher': 'Editorial', 'Status': 'Estado',

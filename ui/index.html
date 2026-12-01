@@ -36,13 +36,15 @@
       <div id="results" aria-live="polite"></div>
     </section>
 
+    <section id="v-book" class="view" aria-labelledby="h-title" hidden></section>
+
     <section id="v-queue" class="view" hidden>
       <h2>Downloads</h2>
       <div id="queue"></div>
     </section>
   </main>
 
-  <aside id="panel" class="panel" aria-label="Manga details"></aside>
+  <aside id="panel" class="panel" aria-label="Sources and chapters"></aside>
 </div>
 
 <nav class="dock" aria-label="Main">
@@ -106,6 +108,8 @@
       <label class="check"><input type="checkbox" name="cropMargins"><span class="mini"></span>Crop margins</label>
       <label class="check wide"><input type="checkbox" name="preferListadoManga"><span class="mini"></span>Prefer ListadoManga for Spanish details</label>
       <label class="check wide"><input type="checkbox" name="minorUpdates"><span class="mini"></span>Notify about minor updates</label>
+      <label class="check wide"><input type="checkbox" name="showAdult"><span class="mini"></span>Show 18+ manga in search</label>
+      <label class="check wide"><input type="checkbox" name="hideEcchi"><span class="mini"></span>Hide Ecchi-tagged manga</label>
       <label class="check wide"><input type="checkbox" name="packSingle"><span class="mini"></span>Pack all chapters into one book</label>
     </div>
     <section id="tg" class="tg wide" aria-labelledby="tgTitle">

@@ -3,16 +3,22 @@ use super::Source;
 use crate::http;
 use crate::model::{Chapter, Res, SourceMatch};
 use async_trait::async_trait;
+use std::time::Duration;
+use tokio::sync::Mutex;
+use tokio::time::Instant;
 
 const BASE: &str = "https://weebcentral.com";
+/// Min gap between page-list requests; parallel series downloads otherwise trigger HTTP 429.
+const PAGES_SPACING: Duration = Duration::from_millis(600);
 
 pub struct WeebCentral {
     c: reqwest::Client,
+    last_pages: Mutex<Option<Instant>>,
 }
 
 impl WeebCentral {
     pub fn new(c: reqwest::Client) -> Self {
-        Self { c }
+        Self { c, last_pages: Mutex::new(None) }
     }
 }
 
@@ -77,7 +83,14 @@ impl Source for WeebCentral {
 
     async fn pages(&self, chapter_id: &str) -> Res<Vec<String>> {
         let url = format!("{BASE}/chapters/{chapter_id}/images?is_prev=False&current_page=1&reading_style=long_strip");
-        let v = parse_pages(&http::get_text(&self.c, &url, "WeebCentral pages").await?);
+        let mut last = self.last_pages.lock().await; // held across the request: serialises callers
+        if let Some(t) = *last {
+            tokio::time::sleep(PAGES_SPACING.saturating_sub(t.elapsed())).await;
+        }
+        let html = http::get_text(&self.c, &url, "WeebCentral pages").await;
+        *last = Some(Instant::now());
+        drop(last);
+        let v = parse_pages(&html?);
         if v.is_empty() { Err("WeebCentral pages: no images found (site changed or chapter removed)".into()) } else { Ok(v) }
     }
 }
