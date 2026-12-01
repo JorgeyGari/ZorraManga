@@ -4,18 +4,22 @@ title: "Release, updates and CI"
 openwiki_generated: true
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T07:53:58.115Z
+    at: 2026-12-01T13:26:48.024Z
 sources:
+  - id: openwiki-source-ca67060e890937010b96de80
+    resource: repo://src-tauri/Cargo.toml
   - id: openwiki-source-bab2e053a92fbd20f310fe9e
     resource: repo://src-tauri/src/update.rs
-generated: { by: "omp", at: "2026-12-01T07:53:58.115Z" }
+  - id: openwiki-source-0abfee918aaf0d7e3ea712fc
+    resource: repo://src-tauri/tauri.conf.json
+generated: { by: "omp", at: "2026-12-01T13:26:48.024Z" }
 ---
 
 # Release, updates and CI
 
 ## Versioning
 
-Version lives in `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json` (currently 1.0.2); they must equal the tag without `v`. App identifier `dev.zen.zorramanga`.
+Version lives in `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json` (currently 1.1.0); they must equal the tag without `v`. App identifier `dev.zen.zorramanga`.
 
 ## CI (`.github/workflows/ci.yml`)
 

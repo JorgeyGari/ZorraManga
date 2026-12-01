@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:a07644c1045e4e246d67efe552f3d5924c667cdabb33cc0f8c112b5b3a3f9f15",
+  "pageVersion": "sha256:b7bec2624ab610d8e0adfa89005c23b1d61dee0d6630451ccc847328a350277a",
   "claims": [
     {
       "id": "claim_2c2153b97f624eda9437159dd9924712",
@@ -11,10 +11,24 @@
           "version": "repo-file-v1:sha256:2e241ab171a43c875c28bb57a2de6077c8bf053e2b2ec5325df1994a69d45dd5"
         }
       ]
+    },
+    {
+      "id": "claim_bf69372e2c5d48fd84eee8c27881f162",
+      "statement": "The wizard and settings sheet expose showAdult and hideEcchi, both off by default, and they only filter search_manga.",
+      "evidence": [
+        {
+          "resource": "repo://src-tauri/src/lib.rs",
+          "version": "repo-file-v1:sha256:241afa3989ee23e097962ada4b52790c207775837f368616901b94dcdb1a5fea"
+        },
+        {
+          "resource": "repo://ui/app.js",
+          "version": "repo-file-v1:sha256:8e7dcebb3bbddb3e4bd33d82c14dade0e071b6d42cfc8d767663b21c538bb529"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-01T07:53:58.115Z"
+    "at": "2026-12-01T13:26:48.024Z"
   }
 }

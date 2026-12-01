@@ -4,11 +4,13 @@ title: "Architecture"
 openwiki_generated: true
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T07:53:58.115Z
+    at: 2026-12-01T13:26:48.024Z
 sources:
   - id: openwiki-source-8fb4609cef6e3bffc73c48ee
     resource: repo://src-tauri/src/lib.rs
-generated: { by: "omp", at: "2026-12-01T07:53:58.115Z" }
+  - id: openwiki-source-652603277079d6956e63bb75
+    resource: repo://src-tauri/src/settings.rs
+generated: { by: "omp", at: "2026-12-01T13:26:48.024Z" }
 ---
 
 # Architecture
@@ -36,7 +38,7 @@ Errors are plain user-readable strings: `model::Res<T> = Result<T, String>`.
 
 `AppState` (lib.rs) is created in the Tauri `setup` hook and holds: the HTTP client, `metadata::Providers`, the `HomeCache`, the `Telegram` handle, the `Eurocomics` source, `RwLock<Settings>` plus its file path, a `jobs` map of job id to cancel flag (`Arc<AtomicBool>`), an atomic job counter, and pending update state.
 
-Settings load from `settings.json` in the app config dir. A missing or unreadable file falls back to defaults (`settings::defaults`: output `<Downloads>/ZorraManga`, device `clara`, grayscale and split spreads on, language `en`). On first run after the identifier change (`dev.zen.manga-tui` to `dev.zen.zorramanga`) old config files are copied once (`migrate_old_config`). `Settings::normalize` trims and dedupes Telegram chat names and migrates the legacy single `telegram_channel`.
+Settings load from `settings.json` in the app config dir. A missing or unreadable file falls back to defaults (`settings::defaults`: output `<Downloads>/ZorraManga`, device `clara`, grayscale and split spreads on, language `en`, `showAdult` and `hideEcchi` off). On first run after the identifier change (`dev.zen.manga-tui` to `dev.zen.zorramanga`) old config files are copied once (`migrate_old_config`). `Settings::normalize` trims and dedupes Telegram chat names and migrates the legacy single `telegram_channel`.
 
 ## Command surface
 
