@@ -1,0 +1,16 @@
+{
+  "credit": "Mascot foxes by Elthen.",
+  "creditUrl": "https://elthen.itch.io/",
+  "animations": {
+    "idle": { "file": "idle.png", "frameWidth": 32, "frameHeight": 32, "frames": 6, "fps": 8 },
+    "run":  { "file": "run.png",  "frameWidth": 32, "frameHeight": 32, "frames": 8, "fps": 12, "playback": "loop" },
+    "jump": { "file": "jump.png", "frameWidth": 32, "frameHeight": 32, "frames": 8, "fps": 10, "playback": "once", "then": "idle" },
+    "wave": { "file": "wave.png", "frameWidth": 32, "frameHeight": 32, "frames": 5, "fps": 6, "playback": "pingpong" }
+  },
+  "states": {
+    "idle": "idle",
+    "run": "run",
+    "jump": "jump",
+    "shoot": "wave"
+  }
+}
