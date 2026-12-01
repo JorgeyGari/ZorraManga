@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-const PAGE_CONCURRENCY: usize = 4;
+const PAGE_CONCURRENCY: usize = 6;
+/// Chapters downloaded at once (so up to 3 x PAGE_CONCURRENCY requests in flight); volume archives stay one at a time.
+const CHAPTER_CONCURRENCY: usize = 3;
 
 /// Replace characters that are invalid in file names on Windows/Linux/macOS.
 pub fn sanitize(s: &str) -> String {
@@ -228,26 +230,29 @@ pub async fn run(job: Job, source: Box<dyn Source>, http: reqwest::Client, emit:
         packed(&job, &*source, &http, &all, &series_dir, &ev).await;
         return;
     }
-    for cid in &job.chapter_ids {
-        if job.cancel.load(Ordering::Relaxed) {
-            ev(cid, "cancelled", 0, 0, None, None);
-            continue;
-        }
-        let Some(chapter) = all.iter().find(|c| &c.id == cid) else {
-            ev(cid, "error", 0, 0, None, Some("Chapter no longer listed by the source; refresh the chapter list.".into()));
-            continue;
-        };
-        let r = if source.volume_based() {
-            one_volume(&job, &*source, chapter, &series_dir, &emit).await
-        } else {
-            one_chapter(&job, &*source, &http, chapter, &series_dir, cover.as_deref(), &ev).await
-        };
-        match r {
-            Ok(Some(p)) => ev(cid, "done", 1, 1, Some(p), None),
-            Ok(None) => ev(cid, "cancelled", 0, 0, None, None),
-            Err(e) => ev(cid, "error", 0, 0, None, Some(e)),
-        }
-    }
+    let width = if source.volume_based() { 1 } else { CHAPTER_CONCURRENCY };
+    let (source, http, all, series_dir, cover, ev, emit, job) = (&*source, &http, &all, &series_dir, cover.as_deref(), &ev, &emit, &job);
+    // Chapters overlap, so "done"/"error" events can arrive out of list order; each carries its chapter id.
+    stream::iter(&job.chapter_ids)
+        .for_each_concurrent(width, |cid| async move {
+            if job.cancel.load(Ordering::Relaxed) {
+                return ev(cid, "cancelled", 0, 0, None, None);
+            }
+            let Some(chapter) = all.iter().find(|c| &c.id == cid) else {
+                return ev(cid, "error", 0, 0, None, Some("Chapter no longer listed by the source; refresh the chapter list.".into()));
+            };
+            let r = if source.volume_based() {
+                one_volume(job, source, chapter, series_dir, emit).await
+            } else {
+                one_chapter(job, source, http, chapter, series_dir, cover, ev).await
+            };
+            match r {
+                Ok(Some(p)) => ev(cid, "done", 1, 1, Some(p), None),
+                Ok(None) => ev(cid, "cancelled", 0, 0, None, None),
+                Err(e) => ev(cid, "error", 0, 0, None, Some(e)),
+            }
+        })
+        .await;
 }
 
 /// Downloads and converts the pages of one chapter. `None` = cancelled.
