@@ -140,7 +140,7 @@ function setView(v) {
   document.querySelectorAll('.dbtn[data-go]').forEach((b) => {
     if (b.dataset.go === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
-  $('#main').scrollTop = 0;
+  $('#main').scrollTop = 0; scrollTo(0, 0);
 }
 function syncPanel() {
   const open = !narrow.matches || S.panelOpen;
