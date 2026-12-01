@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:17e303651e499a6fde39f8dacb8794728065f8116d22c5726630661b724c60c5",
+  "pageVersion": "sha256:9d0c425580019b2fc3e6904b68637ae6cd02eb58c29089a8c84fff1013a0eb2f",
   "claims": [
     {
       "id": "claim_0329b3680de74d22836495d2776650d4",
@@ -8,13 +8,23 @@
       "evidence": [
         {
           "resource": "repo://src-tauri/src/lib.rs",
-          "version": "repo-file-v1:sha256:2c0e826ff5620fc875a4f2b948346de5689470cbd0ea3686ed7f7c6b6402cc47"
+          "version": "repo-file-v1:sha256:241afa3989ee23e097962ada4b52790c207775837f368616901b94dcdb1a5fea"
+        }
+      ]
+    },
+    {
+      "id": "claim_6c7b95f11d52441dac5764bf791eaa59",
+      "statement": "Settings defaults keep showAdult and hideEcchi off.",
+      "evidence": [
+        {
+          "resource": "repo://src-tauri/src/settings.rs",
+          "version": "repo-file-v1:sha256:4d25c0413aa9245c3dbf67979e9ab3d486c94993e02ae239d9ad86b77a8b8b3e"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-01T07:53:58.115Z"
+    "at": "2026-12-01T13:26:48.024Z"
   }
 }

@@ -4,11 +4,11 @@ title: "Download pipeline"
 openwiki_generated: true
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T07:53:58.115Z
+    at: 2026-12-01T13:26:48.024Z
 sources:
   - id: openwiki-source-c50c927e0f24a30061a919fd
     resource: repo://src-tauri/src/download.rs
-generated: { by: "omp", at: "2026-12-01T07:53:58.115Z" }
+generated: { by: "omp", at: "2026-12-01T13:26:48.024Z" }
 ---
 
 # Download pipeline
@@ -24,7 +24,7 @@ Reading direction: `Job::rtl()` = explicit `settings.rtl`, else series metadata 
 `run` lists chapters again, resolves the series dir `<outputDir>/<sanitized title>`, saves `cover.jpg` there (re-encoded JPEG, kept if present), then takes one of three paths:
 
 1. **Packed** (`pack_single` and page-based source and more than one chapter): all selected chapters stream into one `.cbz`, chapters sorted numerically, named with a chapter range. A failed chapter is reported and left out; the rest ship. ComicInfo gets `<Pages>` bookmarks per chapter (`comicinfo::with_bookmarks`).
-2. **Per chapter** (`one_chapter`): pages are fetched with `PAGE_CONCURRENCY = 4` in order, optionally processed, then written to `<Series> - Ch 012.cbz` (`chapter_file_name` zero-pads integer part to 3 digits, adds ` Vol N` if known; `sanitize` replaces invalid filename characters, caps 120 chars).
+2. **Per chapter** (`one_chapter`): up to `CHAPTER_CONCURRENCY = 3` chapters run at once (volume archives stay one at a time), so `done`/`error` events can arrive out of list order. Within a chapter pages are fetched with `PAGE_CONCURRENCY = 6`, kept in order, optionally processed, then written to `<Series> - Ch 012.cbz` (`chapter_file_name` zero-pads integer part to 3 digits, adds ` Vol N` if known; `sanitize` replaces invalid filename characters, caps 120 chars).
 3. **Volume** (`one_volume`, for `volume_based()` sources): download archive into `<outputDir>/.zorramanga-tmp/<job>-<chapter>/` (stale scratch folders older than 1 day are swept), extract, rebuild a CBZ, remove scratch on drop.
 
 ## CbzWriter

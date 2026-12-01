@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:7eedb2529a9ce1d79f9792061bf75ccb13469fafdbe9b3930b75b6ea4ab8b868",
+  "pageVersion": "sha256:5186166f821ab8413d345e8af105307516ff0c17c095212a7b78d378581e5f4c",
   "claims": [
     {
       "id": "claim_8f28cb9f84dd40c7a3648ff9e7e173e5",
@@ -11,10 +11,24 @@
           "version": "repo-file-v1:sha256:50b6b1034026366a975bdc5fbf793c1369a460d90c5f51be3f16e2fd36a68598"
         }
       ]
+    },
+    {
+      "id": "claim_bad0801d850b4dbb9ed041999b0f0835",
+      "statement": "http::send tries up to 5 times and WeebCentral page requests are spaced at least 600 ms apart.",
+      "evidence": [
+        {
+          "resource": "repo://src-tauri/src/http.rs",
+          "version": "repo-file-v1:sha256:ed9fdd308f7e9d43e81a10cac24d4d76732d7f8a1933c6a72fb6675b6ca742b2"
+        },
+        {
+          "resource": "repo://src-tauri/src/sources/weebcentral.rs",
+          "version": "repo-file-v1:sha256:613f65f99ad8e7a775e9e75c36707dfa8289b24fd2e3748240735b0375c2b276"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-01T07:53:58.115Z"
+    "at": "2026-12-01T13:26:48.024Z"
   }
 }

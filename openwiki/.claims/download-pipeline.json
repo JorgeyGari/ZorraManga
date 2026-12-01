@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b5507f245d359e708eda010b28245e9b2fe733c7cf69f3205cb09cac7c9e1865",
+  "pageVersion": "sha256:983acfd6943fc8557c942fcb6a1dd4cea0e751cbfbdb87e5ac46c7afa3cda73b",
   "claims": [
     {
       "id": "claim_1387ff40abab4892a35375eb531724e2",
@@ -8,13 +8,23 @@
       "evidence": [
         {
           "resource": "repo://src-tauri/src/download.rs",
-          "version": "repo-file-v1:sha256:97073a6893d0b63328b432fe9b46f09fbd6ddf6fd06cd52a88ec6219287b1159"
+          "version": "repo-file-v1:sha256:71f755cefdd7ea9bb999c18fd1c8c634b7bdce99ac25c99636f5cee4dc4a8861"
+        }
+      ]
+    },
+    {
+      "id": "claim_b66b0feb468b46ff8e41941419108408",
+      "statement": "Up to 3 chapters download concurrently for page-based sources (CHAPTER_CONCURRENCY), with 6 concurrent page fetches per chapter.",
+      "evidence": [
+        {
+          "resource": "repo://src-tauri/src/download.rs",
+          "version": "repo-file-v1:sha256:71f755cefdd7ea9bb999c18fd1c8c634b7bdce99ac25c99636f5cee4dc4a8861"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-01T07:53:58.115Z"
+    "at": "2026-12-01T13:26:48.024Z"
   }
 }

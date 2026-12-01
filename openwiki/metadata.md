@@ -4,11 +4,13 @@ title: "Metadata and discovery"
 openwiki_generated: true
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T07:53:58.115Z
+    at: 2026-12-01T13:26:48.024Z
 sources:
+  - id: openwiki-source-532658680cb5b2f5149357ec
+    resource: repo://src-tauri/src/anilist.rs
   - id: openwiki-source-53812f86d3bc949349975f67
     resource: repo://src-tauri/src/metadata/mod.rs
-generated: { by: "omp", at: "2026-12-01T07:53:58.115Z" }
+generated: { by: "omp", at: "2026-12-01T13:26:48.024Z" }
 ---
 
 # Metadata and discovery
@@ -17,7 +19,7 @@ Code: `src-tauri/src/anilist.rs`, `home.rs`, `metadata/`.
 
 ## Search and home
 
-- `anilist::search` posts a GraphQL query to `https://graphql.anilist.co` (20 results per page, `SEARCH_MATCH` sort). `Manga.id` is the AniList id and keys everything in the UI and metadata cache.
+- `anilist::search` posts a GraphQL query to `https://graphql.anilist.co` (20 results per page, `SEARCH_MATCH` sort). It adds `isAdult:false` unless `settings.show_adult`, and `genre_not_in:["Ecchi"]` when `settings.hide_ecchi`. `Manga.id` is the AniList id and keys everything in the UI and metadata cache.
 - `anilist::details` fetches extra fields (synonyms, tags, staff, MAL id, `countryOfOrigin`, `isAdult`, full start date).
 - `home::feed` returns `popular` (AniList `TRENDING_DESC`) and `recent` rows of 12. Recent comes from MangaDex `updatedAt` order (safe and suggestive ratings), mapped to AniList ids and covers by title match (`resolve_ids`; unmatched or duplicate entries dropped). If MangaDex fails, it falls back to AniList `UPDATED_AT_DESC` and the label changes. Result cached 10 minutes, total timeout 10 s, never fails (empty rows).
 

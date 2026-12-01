@@ -4,11 +4,15 @@ title: "Manga sources"
 openwiki_generated: true
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T07:53:58.115Z
+    at: 2026-12-01T13:26:48.024Z
 sources:
+  - id: openwiki-source-0f57af01c23ec990a774aedf
+    resource: repo://src-tauri/src/http.rs
   - id: openwiki-source-3df062643b5ccaeb5c5a08e6
     resource: repo://src-tauri/src/sources/mod.rs
-generated: { by: "omp", at: "2026-12-01T07:53:58.115Z" }
+  - id: openwiki-source-d26e968c296b624e8e6f8232
+    resource: repo://src-tauri/src/sources/weebcentral.rs
+generated: { by: "omp", at: "2026-12-01T13:26:48.024Z" }
 ---
 
 # Manga sources
@@ -41,13 +45,14 @@ All sources implement the `Source` trait in `src-tauri/src/sources/mod.rs`.
 
 - **MangaDex** (`mangadex.rs`): JSON API at `https://api.mangadex.org`. Search lists every language, wanted language first; chapter counts come from the feed; pages use the at-home server response. `parse_recent` also feeds the home page.
 - **Scraped HTML** (`mangapill`, `weebcentral`, `mangakatana`, `leercapitulo`, `mangaoni`): use `scraper` selectors with shared helpers in `html.rs`. `mangaoni` decodes a base64 page list.
+- `weebcentral` spaces page-list requests at least 600 ms apart (`PAGES_SPACING`) because parallel downloads triggered HTTP 429.
 - **Madara** (`madara.rs`) and **MangaStream** (`mangastream.rs`): one implementation for every site on that WordPress theme; add a site by adding a `(id, base, lang)` tuple to `SITES`. MangaStream pages come from a `ts_reader.run({...})` script.
 - **Suwayomi** (`suwayomi.rs`): GraphQL bridge at `{url}/api/graphql`; one match per (extension, language) source that has the series. Basic-auth credentials go in the URL.
 - **Eurocomics** (`eurocomics/`): Telegram volume files. See [Telegram and Eurocomics](telegram-eurocomics.md).
 
 ## HTTP behavior
 
-`http.rs`: client UA `zorramanga/0.1`, 40 s timeout. `send` tries up to 3 times, retrying 429 (honoring `Retry-After`, capped at 30 s), 5xx and network errors. `get_text` and `get_bytes` with a referer use a browser User-Agent because scraped sites reject the default one. The referer is always sent with a trailing slash.
+`http.rs`: client UA `zorramanga/0.1`, 40 s timeout. `send` tries up to 5 times, retrying 429 (honoring `Retry-After`, capped at 30 s), 5xx and network errors. `get_text` and `get_bytes` with a referer use a browser User-Agent because scraped sites reject the default one. The referer is always sent with a trailing slash.
 
 ## Search orchestration
 

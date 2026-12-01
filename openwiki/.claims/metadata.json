@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:742d2f11308d005ca06cfa79e093ddd9590082fc1afe54bae8e16604b5d95c5a",
+  "pageVersion": "sha256:61c3cf9b7b5950510438a9b39470bc032555118d4a0a07f8caf09869e59c23b2",
   "claims": [
     {
       "id": "claim_2ab6c8bdef8241bb9a57284c04192136",
@@ -11,10 +11,20 @@
           "version": "repo-file-v1:sha256:c56771376c349aa4af23036a4acc9f71e4ca08e3e099b9a97e333553e29635da"
         }
       ]
+    },
+    {
+      "id": "claim_cae57ffdc27b44f19bb2cf8dcc6ea475",
+      "statement": "anilist::search adds isAdult:false unless show_adult is set, and genre_not_in Ecchi when hide_ecchi is set.",
+      "evidence": [
+        {
+          "resource": "repo://src-tauri/src/anilist.rs",
+          "version": "repo-file-v1:sha256:177412b742808899dda5b28ea087029575c38d06c58718ad197b364878500eb1"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-01T07:53:58.115Z"
+    "at": "2026-12-01T13:26:48.024Z"
   }
 }

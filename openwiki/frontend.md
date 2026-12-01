@@ -4,11 +4,15 @@ title: "Frontend UI"
 openwiki_generated: true
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T07:53:58.115Z
+    at: 2026-12-01T13:26:48.024Z
 sources:
+  - id: openwiki-source-8fb4609cef6e3bffc73c48ee
+    resource: repo://src-tauri/src/lib.rs
   - id: openwiki-source-7c594a826e3b50cecf52583e
     resource: repo://ui/api.js
-generated: { by: "omp", at: "2026-12-01T07:53:58.115Z" }
+  - id: openwiki-source-d7e9d243472e53fceb840b78
+    resource: repo://ui/app.js
+generated: { by: "omp", at: "2026-12-01T13:26:48.024Z" }
 ---
 
 # Frontend UI
@@ -25,6 +29,12 @@ Plain HTML, CSS and ES modules in `ui/`. No bundler. Tauri serves the folder (`f
 | `mascot.js` | Mascot sprite animation, optional private art manifest |
 | `theme.js` | Theme bootstrap |
 | `art/adventure-girl.png` | Default CC0 mascot sheet |
+
+## Views and settings
+
+Picking a manga calls `openBook()`: the shelf is replaced by a two-page book spread (cover and volumes left, title, synopsis and details right); `closeBook()` (or Escape) restores the shelf. The sidebar keeps sources, chapters and the download footer. The chapter list has an interval box (`1-20, 25, 30-40`); a packed selection of more than `BOOK_MAX = 30` chapters can be split into several books.
+
+The first-run wizard (`openWizard`) ends with a "Show 18+ manga?" step that sets `showAdult`; the settings sheet (`openSheet`) has "Show 18+ manga in search" and "Hide Ecchi-tagged manga" (`hideEcchi`). Both default off and only affect `search_manga`.
 
 ## CSP
 

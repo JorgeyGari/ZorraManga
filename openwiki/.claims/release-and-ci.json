@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b9ffe71eb4ad6e2eb1d1003a6cb4c3292e7076a148e7bdffdc34ff2b00246224",
+  "pageVersion": "sha256:66d7f98f455d3cf49f942b92899846e69933a950f5bac12389c6f33412c2ac28",
   "claims": [
     {
       "id": "claim_1b6bc518c4f34431aaaf776eab491b6f",
@@ -11,10 +11,24 @@
           "version": "repo-file-v1:sha256:ab7cf01d4eb6a98354f01fefb7aeb0c19281877b32cd32a0230f2db093c8a396"
         }
       ]
+    },
+    {
+      "id": "claim_a18d19919f304b20b9c8c8664f21911b",
+      "statement": "The app version is 1.1.0 in Cargo.toml and tauri.conf.json.",
+      "evidence": [
+        {
+          "resource": "repo://src-tauri/Cargo.toml",
+          "version": "repo-file-v1:sha256:68e88273d381d92a54ae0e0604c309862cca7e30ea2ae6dd165c90ead9a7455b"
+        },
+        {
+          "resource": "repo://src-tauri/tauri.conf.json",
+          "version": "repo-file-v1:sha256:c5a620afc28aab7c7177e9005aa0f80f1b6d61cc3d839b9709c009c1c20058ed"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-01T07:53:58.115Z"
+    "at": "2026-12-01T13:26:48.024Z"
   }
 }
