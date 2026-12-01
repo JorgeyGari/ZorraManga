@@ -281,8 +281,8 @@ function renderBook() {
         h('div', { class: 'chips', id: 'h-chips' }),
         h('div', { class: 'syn', id: 'syn' }),
         h('section', { class: 'sec', 'aria-labelledby': 'h-det' }, h('h3', { id: 'h-det', text: 'Details' }), h('div', { id: 'details' }))),
-      // front cover that swings open from the spine; replays whenever the view is shown again
-      h('div', { class: 'flap', 'aria-hidden': 'true' }, h('div', { class: 'flap-front' }, cover(m)), h('div', { class: 'flap-back' }))));
+      // the shut cover that turns open on the spine; replays whenever the view is shown again
+      h('div', { class: 'flap', 'aria-hidden': 'true' }, cover(m))));
   paintHero(m.title, m.titleNative, m.status, m.year, plain(m.description));
   renderDetails(); renderVolumes();
 }
