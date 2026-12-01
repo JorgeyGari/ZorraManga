@@ -9,10 +9,10 @@ pub fn client() -> reqwest::Client {
         .expect("reqwest client")
 }
 
-/// Send with up to 3 tries; honours `Retry-After` on 429 and retries 5xx and network errors.
+/// Send with up to 5 tries; honours `Retry-After` on 429 and retries 5xx and network errors.
 pub async fn send(req: reqwest::RequestBuilder, what: &str) -> Res<reqwest::Response> {
     let mut last = String::new();
-    for attempt in 0..3u64 {
+    for attempt in 0..5u64 {
         let r = req.try_clone().ok_or("request not cloneable")?;
         match r.send().await {
             Ok(resp) if resp.status().is_success() => return Ok(resp),
