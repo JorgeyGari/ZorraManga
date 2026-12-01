@@ -13,25 +13,38 @@ const safeFile = (f) => typeof f === 'string' && /^[\w.-]+$/.test(f) && !f.start
 // playback: loop (default), once (holds the last frame), pingpong (forward, then back). `loop: false` is an old spelling of once.
 const mode = (a) => a.playback ?? (a.loop === false ? 'once' : 'loop');
 
-function decl(a, name) {
-  const w = `(var(--cell, 150px) * ${a.frameWidth / a.frameHeight})`;
+// Display height of the mascot cell per place it is drawn (matches --cell in styles.css). Sprites are scaled by a whole
+// number so pixels stay square: scale = max(1, round(cell / frameHeight)).
+const CELLS = [['', 150], ['.fetch-chip ', 60], ['.wz-girl ', 165]];
+const scaleOf = (a, cell) => Math.max(1, Math.round(cell / a.frameHeight));
+
+function decl(a, name, s) {
+  const w = a.frameWidth * s, h = a.frameHeight * s;
   const m = a.frames < 2 ? 'loop' : mode(a);
   // jump-none shows every frame once from first to last and holds the ends, so a one-shot rests on its last frame
   const timing = m === 'loop' ? `steps(${a.frames}) infinite` : `steps(${a.frames}, jump-none) ${m === 'once' ? '1 forwards' : 'infinite alternate'}`;
-  return `width: calc${w}; height: var(--cell, 150px); background-image: url('${DIR + a.file}'); background-position: 0 0; background-size: calc(${w} * ${a.frames}) 100%; animation: mascot-${name} calc(${(a.frames / a.fps).toFixed(3)}s * var(--speed, 1)) ${timing};`;
+  return `width: ${w}px; height: ${h}px; background-image: url('${DIR + a.file}'); background-position: 0 0; background-size: ${w * a.frames}px ${h}px; animation: mascot-${name}-${s} calc(${(a.frames / a.fps).toFixed(3)}s * var(--speed, 1)) ${timing};`;
 }
 
 function css(m) {
   const anims = m.animations;
-  const out = ['html.mascot-custom .girl { background-repeat: no-repeat; image-rendering: pixelated; }'];
-  for (const [name, a] of Object.entries(anims)) {
-    const w = `(var(--cell, 150px) * ${a.frameWidth / a.frameHeight})`;
-    out.push(`@keyframes mascot-${name} { to { background-position-x: calc(${w} * ${-(a.frames < 2 || mode(a) === 'loop' ? a.frames : a.frames - 1)}); } }`);
-    out.push(`html.mascot-custom .girl.mx-${name} { ${decl(a, name)} }`); // set by a one-shot's then
-  }
-  for (const st of STATES) {
-    const name = m.states?.[st] ?? (anims[st] ? st : m.states?.idle ?? 'idle');
-    out.push(`html.mascot-custom .girl-${st} { ${decl(anims[name] ?? anims.idle, anims[name] ? name : 'idle')} }`);
+  const out = ['html.mascot-custom .girl { background-repeat: no-repeat; image-rendering: pixelated; }', 'html.mascot-custom .fetch-chip .girl { margin-top: -4px; }']; // chip sprite is 64px in a 60px track: grow upward
+  const keyed = new Set();
+  const rule = (sel, a, name, cell) => {
+    const s = scaleOf(a, cell);
+    if (!keyed.has(`${name}-${s}`)) {
+      keyed.add(`${name}-${s}`);
+      out.push(`@keyframes mascot-${name}-${s} { to { background-position-x: ${-a.frameWidth * s * (a.frames < 2 || mode(a) === 'loop' ? a.frames : a.frames - 1)}px; } }`);
+    }
+    out.push(`${sel} { ${decl(a, name, s)} }`);
+  };
+  for (const [ctx, cell] of CELLS) {
+    for (const [name, a] of Object.entries(anims)) rule(`html.mascot-custom ${ctx}.girl.mx-${name}`, a, name, cell); // set by a one-shot's then
+    for (const st of STATES) {
+      const name = m.states?.[st] ?? (anims[st] ? st : m.states?.idle ?? 'idle');
+      const ok = !!anims[name];
+      rule(`html.mascot-custom ${ctx}.girl-${st}`, ok ? anims[name] : anims.idle, ok ? name : 'idle', cell);
+    }
   }
   return out.join('\n');
 }
@@ -46,7 +59,7 @@ function chain(m) {
     const st = [...el.classList].find((c) => c.startsWith('girl-'))?.slice(5);
     const name = cur ?? m.states?.[st] ?? (anims[st] ? st : 'idle');
     const next = anims[name]?.then;
-    if (next && anims[next] && e.animationName === `mascot-${name}`) {
+    if (next && anims[next] && e.animationName.replace(/-\d+$/, "") === `mascot-${name}`) {
       if (cur) el.classList.remove(`mx-${cur}`);
       el.classList.add(`mx-${next}`);
     }
