@@ -12,7 +12,7 @@ const safeFile = (f) => typeof f === 'string' && /^[\w.-]+$/.test(f) && !f.start
 
 function css(m) {
   const anims = m.animations;
-  const out = ['html.mascot-custom .girl { background-repeat: no-repeat; }'];
+  const out = ['html.mascot-custom .girl { background-repeat: no-repeat; image-rendering: pixelated; }'];
   const seen = new Set();
   for (const st of STATES) {
     const name = m.states?.[st] ?? (anims[st] ? st : m.states?.idle ?? 'idle');
