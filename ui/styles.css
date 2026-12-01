@@ -438,3 +438,11 @@ button { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.tools .range { display: flex; gap: 8px; flex: 1 1 100%; }
+.tools .range input { flex: 1; min-width: 0; padding: 6px 14px; border: 2px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; }
+.tools .range input:focus-visible { outline-offset: 1px; border-color: transparent; }
+.tools .hint:empty { display: none; }
+.split { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.split select { padding: 6px 12px; border: 2px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; }
+.p-foot .split { margin-bottom: 10px; }

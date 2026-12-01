@@ -270,7 +270,8 @@ function renderPanel() {
       h('section', { class: 'sec', 'aria-labelledby': 'h-src' }, h('h3', { id: 'h-src', text: 'Sources' }), h('div', { id: 'sources' })),
       h('section', { class: 'sec', 'aria-labelledby': 'h-ch' }, h('h3', { id: 'h-ch', text: 'Chapters' }), h('div', { id: 'chapters' }))),
     h('div', { class: 'p-foot' },
-      h('label', { class: 'check', id: 'packRow', hidden: true }, h('input', { type: 'checkbox', id: 'pack', checked: !!S.settings?.packSingle }), h('span', { class: 'mini' }), 'Pack into one book'),
+      h('label', { class: 'check', id: 'packRow', hidden: true }, h('input', { type: 'checkbox', id: 'pack', checked: !!S.settings?.packSingle, onchange: syncChapters }), h('span', { class: 'mini' }), 'Pack into one book'),
+      h('label', { class: 'split', id: 'splitRow', hidden: true }, 'Large selection: split into ', h('select', { id: 'parts' })),
       h('button', { type: 'button', id: 'dl', class: 'pill primary', onclick: download })));
   paintHero(m.title, m.titleNative, m.status, m.year, plain(m.description));
   renderDetails(); renderVolumes(); renderSources(); renderChapters();
@@ -513,7 +514,11 @@ function renderChapters() {
     put(box,
       h('div', { class: 'tools' }, count,
         h('button', { type: 'button', class: 'pill small', text: 'Select all', onclick: () => { c.forEach((x) => S.sel.add(x.id)); syncChapters(); } }),
-        h('button', { type: 'button', class: 'pill small ghost', text: 'Clear', onclick: () => { S.sel.clear(); syncChapters(); } })),
+        h('button', { type: 'button', class: 'pill small ghost', text: 'Clear', onclick: () => { S.sel.clear(); syncChapters(); } }),
+        h('form', { class: 'range', onsubmit: (e) => { e.preventDefault(); selectRange(c, vol); } },
+          h('input', { id: 'range', type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: `${vol ? 'Volumes' : 'Chapters'}: 1-20, 25, 30-40`, 'aria-label': `Pick ${one}s by number or interval`, 'aria-describedby': 'rangeMsg' }),
+          h('button', { type: 'submit', class: 'pill small', text: 'Select' })),
+        h('p', { class: 'hint small', id: 'rangeMsg', role: 'status' })),
       h('ul', { class: 'chaps' }, c.map((x, i) => {
         const cb = h('input', { type: 'checkbox', 'aria-label': `${lbl(One, x)}${x.title ? ', ' + x.title : ''}` });
         cb.checked = S.sel.has(x.id);
@@ -545,6 +550,31 @@ function syncChapters() {
   if (b) { b.disabled = !n; b.textContent = n ? `Download ${plural(n, one)}` : `Download ${one}s`; }
   const pr = $('#packRow');
   if (pr) pr.hidden = n < 2 || isVol(); // volumes are already one book each
+  const sr = $('#splitRow');
+  if (sr) {
+    sr.hidden = pr.hidden || !$('#pack').checked || n <= BOOK_MAX;
+    if (!sr.hidden) {
+      const sel = $('#parts'), top = Math.min(10, Math.floor(n / 2)), def = Math.min(top, Math.ceil(n / BOOK_MAX));
+      sel.replaceChildren(...Array.from({ length: top }, (_, i) => h('option', { value: String(i + 1), text: i ? `${i + 1} books (about ${Math.ceil(n / (i + 1))} ${one}s each)` : '1 book', selected: i + 1 === def })));
+    }
+  }
+}
+
+const BOOK_MAX = 30; // above this many chapters in one packed book, offer to split
+
+// "1-20, 25, 30-40" -> select chapters by number; unnumbered chapters are never matched.
+function selectRange(c, vol) {
+  const msg = $('#rangeMsg'), [, one] = words(vol);
+  const parts = $('#range').value.split(/[,;]/).map((t) => t.trim()).filter(Boolean);
+  const bad = parts.filter((t) => !/^\d+(\.\d+)?(\s*-\s*\d+(\.\d+)?)?$/.test(t));
+  if (!parts.length || bad.length) { msg.textContent = `Type numbers like 1-20, 25 (not "${bad[0] ?? ''}").`; return; }
+  let hit = 0;
+  for (const t of parts) {
+    const [a, b = a] = t.split('-').map(parseFloat), lo = Math.min(a, b), hi = Math.max(a, b);
+    for (const x of c) { const v = parseFloat(x.number); if (v >= lo && v <= hi) { S.sel.add(x.id); hit++; } }
+  }
+  msg.textContent = hit ? '' : `No ${one} matches that.`;
+  syncChapters();
 }
 
 function rangeText(chs, vol) {
@@ -561,8 +591,13 @@ async function download() {
   b.disabled = true;
   try {
     const pack = chs.length > 1 && !isVol() && $('#pack')?.checked;
-    const jobId = await invoke('start_download', { manga: S.manga, source: x.source, sourceId: x.sourceId, chapterIds: chs.map((c) => c.id), lang: x.lang || null, pack: !!pack });
-    addJob(jobId, S.manga, chs, isVol());
+    const parts = pack && !$('#splitRow').hidden ? Number($('#parts').value) || 1 : 1;
+    // balanced contiguous slices, one packed book (job) each
+    for (let k = 0, from = 0; k < parts; k++) {
+      const part = chs.slice(from, from += Math.ceil((chs.length - from) / (parts - k)));
+      const jobId = await invoke('start_download', { manga: S.manga, source: x.source, sourceId: x.sourceId, chapterIds: part.map((c) => c.id), lang: x.lang || null, pack: !!pack });
+      addJob(jobId, S.manga, part, isVol());
+    }
     S.sel.clear(); syncChapters();
     closePanel(); setView('queue');
   } catch (e) {

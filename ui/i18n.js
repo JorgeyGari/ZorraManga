@@ -58,6 +58,9 @@ const ES = {
   'Open settings': 'Abrir ajustes', 'Connect Telegram to search Eurocomics': 'Conecta Telegram para buscar en Eurocomics', 'Eurocomics, not connected': 'Eurocomics, sin conectar',
   'Pick a source to list its chapters.': 'Elige una fuente para listar sus capítulos.', 'Finding your chapters': 'Buscando tus capítulos', 'Pick another source or try again': 'Elige otra fuente o inténtalo de nuevo',
   'Select all': 'Seleccionar todo', 'Clear': 'Limpiar', 'Download': 'Descargar', 'Downloaded': 'Descargado',
+  'Select': 'Seleccionar', 'Large selection: split into': 'Selección grande: dividir en', '1 book': '1 libro',
+  'Chapters: 1-20, 25, 30-40': 'Capítulos: 1-20, 25, 30-40', 'Volumes: 1-20, 25, 30-40': 'Tomos: 1-20, 25, 30-40',
+  'Pick chapters by number or interval': 'Elegir capítulos por número o intervalo', 'Pick volumes by number or interval': 'Elegir tomos por número o intervalo',
   'Pack into one book': 'Juntar en un solo libro', 'One file per chapter': 'Un archivo por capítulo',
   // downloads
   'Nothing downloading yet': 'Aún no hay nada descargándose', 'Pick a manga, choose its chapters, then press Download.': 'Elige un manga, marca sus capítulos y pulsa Descargar.',
@@ -95,6 +98,9 @@ const ES = {
 
 // numbers and names inside the text: [pattern, template]; $1.. are the captures
 const PAT = [
+  [/^(\d+) books \(about (\d+ \w+) each\)$/, (m) => `${m[1]} libros (unos ${tr(m[2])} cada uno)`],
+  [/^Type numbers like 1-20, 25 \(not "(.*)"\)\.$/, (m) => `Escribe números como 1-20, 25 (no "${m[1]}").`],
+  [/^No (chapter|volume) matches that\.$/, (m) => `Ningún ${m[1] === 'chapter' ? 'capítulo' : 'tomo'} coincide.`],
   [/^(\d+) (chapter|page|volume)(s?)$/, (m) => `${m[1]} ${{ chapter: 'capítulo', page: 'página', volume: 'tomo' }[m[2]]}${m[3] ? 's' : ''}`],
   [/^(Chapter|Volume) (.+)$/, (m) => `${m[1] === 'Chapter' ? 'Capítulo' : 'Tomo'} ${m[2]}`],
   [/^(Chapters|Volumes) (.+) to (.+)$/, (m) => `${m[1] === 'Chapters' ? 'Capítulos' : 'Tomos'} ${m[2]} a ${m[3]}`],
