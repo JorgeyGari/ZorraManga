@@ -86,14 +86,18 @@ jobs:
           shared-key: ${{ runner.os }}
           save-if: false
       # Private mascot art (license forbids redistribution): bundled into the installers only. No secret, no art.
+      # Read-only deploy key of the art repo; the key file lives in RUNNER_TEMP and is removed right after the clone.
       - name: Private mascot art
         env:
-          ART_REPO_TOKEN: ${{ secrets.ART_REPO_TOKEN }}
+          ART_DEPLOY_KEY: ${{ secrets.ART_DEPLOY_KEY }}
         shell: bash
         run: |
-          if [ -z "$ART_REPO_TOKEN" ]; then echo "ART_REPO_TOKEN not set; building with the default mascot"; exit 0; fi
-          echo "::add-mask::$ART_REPO_TOKEN"
-          git clone --quiet --depth 1 "https://x-access-token:${ART_REPO_TOKEN}@github.com/JorgeyGari/zorramanga-art.git" "$RUNNER_TEMP/art" 2>/dev/null || { echo "::error::could not clone the private art repo"; exit 1; }
+          if [ -z "$ART_DEPLOY_KEY" ]; then echo "ART_DEPLOY_KEY not set; building with the default mascot"; exit 0; fi
+          key="$RUNNER_TEMP/art_key"
+          (umask 077; printf '%s\n' "$ART_DEPLOY_KEY" > "$key")
+          trap 'rm -f "$key"' EXIT
+          GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
+            git clone --quiet --depth 1 git@github.com:JorgeyGari/zorramanga-art.git "$RUNNER_TEMP/art" 2>/dev/null || { echo "::error::could not clone the private art repo"; exit 1; }
           rm -rf "$RUNNER_TEMP/art/.git"
           mkdir -p ui/art/private
           cp -r "$RUNNER_TEMP/art/." ui/art/private/
