@@ -6783,7 +6783,7 @@ dependencies = [
 
 [[package]]
 name = "zorramanga"
-version = "1.0.2"
+version = "1.1.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",

@@ -1,6 +1,6 @@
 [package]
 name = "zorramanga"
-version = "1.0.2"
+version = "1.1.0"
 edition = "2021"
 description = "Manga downloader: AniList metadata, multiple sources, Kobo-ready CBZ"
 
