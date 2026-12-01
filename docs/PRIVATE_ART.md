@@ -16,13 +16,15 @@ Everything lives in `ui/art/private/` (git-ignored entirely):
   "credit": "Mascot foxes by Elthen.",        // shown in Settings (required)
   "creditUrl": "https://...",                 // optional https link behind "Art credits"
   "animations": {
-    "<name>": { "file": "x.png", "frameWidth": 32, "frameHeight": 32, "frames": 6, "fps": 8, "loop": true }
+    "<name>": { "file": "x.png", "frameWidth": 32, "frameHeight": 32, "frames": 6, "fps": 8,
+               "playback": "loop", "then": "<animation name>" }
   },
   "states": { "<ui state>": "<animation name>" }
 }
 ```
 
-- `loop` defaults to true; `false` plays once and holds the last frame.
+- `playback`: `loop` (default), `once` (plays through and holds the last frame) or `pingpong` (forward then backward, endlessly; the end frames are held a little longer). `loop: false` is still read as `once`.
+- `then` (optional, on a `once` animation): the animation to switch to when it finishes, e.g. a jump that returns to `idle`, or a lie-down that continues into a breathing `pingpong`. Without it the last frame is held. UI states last as long as the screen shows them (a loading chip, a wizard step), so prefer `then` or `pingpong` over a `once` that freezes.
 - UI states: `idle`, `run`, `jump`, `melee`, `shoot`, `slide`, `dead`. A state missing from `states` uses the animation named like it, else `idle`'s. `idle` is required. If `states` is omitted, animations named after states map to themselves.
 - Frames are scaled to the mascot's display height (frameWidth/frameHeight keeps the aspect ratio).
 - An invalid manifest is ignored silently and the default mascot is used.
