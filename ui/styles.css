@@ -341,6 +341,7 @@ button { cursor: pointer; }
 .sheet.update { width: min(420px, calc(100% - 24px)); }
 .sheet.update p { margin: 0 0 14px; font-weight: 600; }
 .sheet.update progress { width: 100%; margin-bottom: 14px; }
+.sheet.update progress[hidden] { display: none; } /* WebKit's own progress display beats the hidden attribute: it showed an unstarted bar */
 .art-credit { margin: 12px 0 0; font-size: 12px; color: var(--muted); }
 .art-credit a { color: var(--accent-text); font-weight: 700; }
 .tg { padding: 14px 16px; border-radius: 24px; background: var(--surface); display: grid; gap: 10px; }
