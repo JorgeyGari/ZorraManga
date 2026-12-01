@@ -12,4 +12,4 @@ CSS `steps(n)` walks one row; each frame count has its own `@keyframes girl-n`. 
 
 Kitsune - Character Sprite by Rudy Azuma, itch.io. Terms of use: "Can be used for both commercial and non-commercial purposes. Please credit me, Rudy Azuma." https://rudy-azuma.itch.io/kitsune-character-sprite
 
-Used only as the app icon (`src-tauri/icons/`): the front-facing 64x64 frame from `Tileset.png` (the pack's `Read.txt` carries the same terms), scaled 16x with nearest-neighbour and converted by `cargo tauri icon`. Not repainted. The file is not shipped in `ui/`.
+Used only as the public fallback app icon (`src-tauri/icons/`; release builds with the private art replace it with a fox icon, see `docs/PRIVATE_ART.md`): the front-facing 64x64 frame from `Tileset.png` (the pack's `Read.txt` carries the same terms), scaled 16x with nearest-neighbour and converted by `cargo tauri icon`. Not repainted. The file is not shipped in `ui/`.

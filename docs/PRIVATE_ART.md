@@ -29,6 +29,10 @@ Everything lives in `ui/art/private/` (git-ignored entirely):
 - Frames are scaled to the mascot's display height (frameWidth/frameHeight keeps the aspect ratio).
 - An invalid manifest is ignored silently and the default mascot is used.
 
+## App icon
+
+The tracked `src-tauri/icons/` (kitsune, see `ui/ART_CREDITS.md`) is the public fallback. If the art repo has an `icon-source.png` (square, at least 1024px, a fox frame upscaled with nearest-neighbour), the release step runs `npx @tauri-apps/cli@2 icon` on it and overwrites the six bundled icon files (`32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.png`, `icon.ico`, `icon.icns`) in the runner workspace only. Never commit the generated icons: they are derived from the licensed art. To try it locally, generate into a temp dir (`-o /tmp/icons`) and copy nothing into the repo.
+
 ## Local development
 
 Copy the files into `ui/art/private/` (create it). Nothing there is ever tracked. Run the app as usual.
