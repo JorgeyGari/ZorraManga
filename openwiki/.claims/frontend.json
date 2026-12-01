@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:a07644c1045e4e246d67efe552f3d5924c667cdabb33cc0f8c112b5b3a3f9f15",
+  "claims": [
+    {
+      "id": "claim_2c2153b97f624eda9437159dd9924712",
+      "statement": "ui/api.js uses mock.js when window.__TAURI__ is absent.",
+      "evidence": [
+        {
+          "resource": "repo://ui/api.js",
+          "version": "repo-file-v1:sha256:2e241ab171a43c875c28bb57a2de6077c8bf053e2b2ec5325df1994a69d45dd5"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-01T07:53:58.115Z"
+  }
+}

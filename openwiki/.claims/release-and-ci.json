@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:b9ffe71eb4ad6e2eb1d1003a6cb4c3292e7076a148e7bdffdc34ff2b00246224",
+  "claims": [
+    {
+      "id": "claim_1b6bc518c4f34431aaaf776eab491b6f",
+      "statement": "update::decide never offers pre-releases and offers same-major updates only when minorUpdates is on.",
+      "evidence": [
+        {
+          "resource": "repo://src-tauri/src/update.rs",
+          "version": "repo-file-v1:sha256:ab7cf01d4eb6a98354f01fefb7aeb0c19281877b32cd32a0230f2db093c8a396"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-01T07:53:58.115Z"
+  }
+}

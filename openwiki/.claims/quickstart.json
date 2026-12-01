@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:b42beacf3d5c5b358c83f4c6e382faf9c0a3f73d4748680c92b630c98ad22f6a",
+  "claims": [
+    {
+      "id": "claim_c93cf1df1f414bdeb339d3a7f827701e",
+      "statement": "Output files land in <outputDir>/<Series>/<Series> - Ch 012.cbz.",
+      "evidence": [
+        {
+          "resource": "repo://README.md",
+          "version": "repo-file-v1:sha256:2a00c12ef33474bb3d5850d1dcfdfbf1b7728146cddc30ac09596c762d0d66da"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-01T07:53:58.115Z"
+  }
+}

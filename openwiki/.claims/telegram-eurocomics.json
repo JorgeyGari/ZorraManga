@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:a9aeb2ed15d93b1bcb5ba37d7d67f39eb2df163aa1ff9c3918ded6b6a640d174",
+  "claims": [
+    {
+      "id": "claim_f1d9e844333440ceb667f5ce67851ef0",
+      "statement": "Eurocomics treats each chapter as a whole volume file and is volume_based.",
+      "evidence": [
+        {
+          "resource": "repo://src-tauri/src/sources/eurocomics/mod.rs",
+          "version": "repo-file-v1:sha256:9aacd4eda3ad46d9c0fc00a660742ca89a632df4b99a58ccf146cf5c32c94d35"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-01T07:53:58.115Z"
+  }
+}
