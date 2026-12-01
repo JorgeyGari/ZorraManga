@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:7eedb2529a9ce1d79f9792061bf75ccb13469fafdbe9b3930b75b6ea4ab8b868",
+  "claims": [
+    {
+      "id": "claim_8f28cb9f84dd40c7a3648ff9e7e173e5",
+      "statement": "sources::all always includes mangadex, mangapill, weebcentral, mangakatana, leercapitulo, mangaoni and eurocomics; bato and suwayomi only when a URL is set.",
+      "evidence": [
+        {
+          "resource": "repo://src-tauri/src/sources/mod.rs",
+          "version": "repo-file-v1:sha256:50b6b1034026366a975bdc5fbf793c1369a460d90c5f51be3f16e2fd36a68598"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-01T07:53:58.115Z"
+  }
+}

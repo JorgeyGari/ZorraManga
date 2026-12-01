@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:17e303651e499a6fde39f8dacb8794728065f8116d22c5726630661b724c60c5",
+  "claims": [
+    {
+      "id": "claim_0329b3680de74d22836495d2776650d4",
+      "statement": "find_sources applies a 6 s per-source timeout to eurocomics and suwayomi and 4 s to others.",
+      "evidence": [
+        {
+          "resource": "repo://src-tauri/src/lib.rs",
+          "version": "repo-file-v1:sha256:2c0e826ff5620fc875a4f2b948346de5689470cbd0ea3686ed7f7c6b6402cc47"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-01T07:53:58.115Z"
+  }
+}

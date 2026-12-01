@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:742d2f11308d005ca06cfa79e093ddd9590082fc1afe54bae8e16604b5d95c5a",
+  "claims": [
+    {
+      "id": "claim_2ab6c8bdef8241bb9a57284c04192136",
+      "statement": "ListadoManga is first priority only for language es with preferListadoManga on, otherwise second after AniList.",
+      "evidence": [
+        {
+          "resource": "repo://src-tauri/src/metadata/mod.rs",
+          "version": "repo-file-v1:sha256:c56771376c349aa4af23036a4acc9f71e4ca08e3e099b9a97e333553e29635da"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-01T07:53:58.115Z"
+  }
+}
