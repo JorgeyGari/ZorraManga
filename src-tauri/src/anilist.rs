@@ -4,12 +4,15 @@ use serde_json::{json, Value};
 
 const URL: &str = "https://graphql.anilist.co";
 const QUERY: &str = "query($s:String,$p:Int){Page(page:$p,perPage:20){pageInfo{hasNextPage} \
-media(search:$s,type:MANGA,sort:SEARCH_MATCH){id title{romaji english native} \
+media(search:$s,type:MANGA,sort:SEARCH_MATCH ADULT){id title{romaji english native} \
 coverImage{extraLarge large} bannerImage startDate{year} status chapters volumes \
 description(asHtml:false) genres averageScore}}}";
 
-pub async fn search(c: &reqwest::Client, query: &str, page: u32) -> Res<SearchPage> {
-    let body = json!({"query": QUERY, "variables": {"s": query, "p": page.max(1)}});
+/// `adult` false hides 18+ titles; `hide_ecchi` hides titles with the Ecchi genre.
+pub async fn search(c: &reqwest::Client, query: &str, page: u32, adult: bool, hide_ecchi: bool) -> Res<SearchPage> {
+    let filters = format!("{}{}", if adult { "" } else { ",isAdult:false" }, if hide_ecchi { ",genre_not_in:[\"Ecchi\"]" } else { "" });
+    let q = QUERY.replace(" ADULT", &filters);
+    let body = json!({"query": q, "variables": {"s": query, "p": page.max(1)}});
     let v = http::post_json(c, URL, &body, "AniList search").await?;
     parse(&v)
 }

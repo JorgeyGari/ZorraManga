@@ -837,7 +837,7 @@ function openSheet(section) {
   f.lang.value = s.lang;
   f.rtl.value = s.rtl == null ? 'auto' : s.rtl ? 'rtl' : 'ltr';
   f.uiLang.value = uiLang();
-  for (const k of ['grayscale', 'splitSpreads', 'cropMargins', 'preferListadoManga', 'packSingle', 'minorUpdates']) f[k].checked = !!s[k];
+  for (const k of ['grayscale', 'splitSpreads', 'cropMargins', 'preferListadoManga', 'packSingle', 'minorUpdates', 'showAdult', 'hideEcchi']) f[k].checked = !!s[k];
   f.telegramChannels.value = (s.telegramChannels || []).join('\n');
   f.suwayomiUrl.value = s.suwayomiUrl || ''; f.batoUrl.value = s.batoUrl || '';
   $('#settingsBtn').setAttribute('aria-expanded', 'true');
@@ -882,7 +882,7 @@ $('#settingsForm').addEventListener('submit', async (e) => {
     ...S.settings, // keeps fields this form does not edit
     outputDir: f.outputDir.value.trim(), device: f.device.value, lang: f.lang.value,
     rtl: f.rtl.value === 'auto' ? null : f.rtl.value === 'rtl',
-    grayscale: f.grayscale.checked, splitSpreads: f.splitSpreads.checked, cropMargins: f.cropMargins.checked, preferListadoManga: f.preferListadoManga.checked, packSingle: f.packSingle.checked, minorUpdates: f.minorUpdates.checked,
+    grayscale: f.grayscale.checked, splitSpreads: f.splitSpreads.checked, cropMargins: f.cropMargins.checked, preferListadoManga: f.preferListadoManga.checked, packSingle: f.packSingle.checked, minorUpdates: f.minorUpdates.checked, showAdult: f.showAdult.checked, hideEcchi: f.hideEcchi.checked,
     telegramChannels: parseChannels(f.telegramChannels.value), suwayomiUrl: f.suwayomiUrl.value.trim(), batoUrl: f.batoUrl.value.trim(),
   };
   // Telegram keys change only through tg_set_credentials; the backend keeps the stored ones.
@@ -905,7 +905,7 @@ function openWizard() {
   if ($('#wizard')) return;
   const opener = document.activeElement;
   const s = S.settings;
-  const w = { i: 0, outputDir: s.outputDir || '', device: s.device || '', lang: s.lang || 'en', rtl: s.rtl ?? null, pack: !!s.packSingle };
+  const w = { i: 0, outputDir: s.outputDir || '', device: s.device || '', lang: s.lang || 'en', rtl: s.rtl ?? null, pack: !!s.packSingle, adult: !!s.showAdult };
   const sel = (key, opts) => {
     const el = h('select', { 'aria-labelledby': 'wzTitle', onchange: () => { w[key] = el.value; } }, opts.map(([v, t]) => h('option', { value: v, text: t })));
     el.value = w[key];
@@ -937,10 +937,14 @@ function openWizard() {
       body: () => [h('p', { text: 'When you download several chapters at once, I can save them in a single book.' }), h('div', { class: 'wz-opts', role: 'radiogroup', 'aria-labelledby': 'wzTitle' },
         [[false, 'One file per chapter', 'Easy to read one by one, and to delete or share a single chapter.'], [true, 'One single book', 'All the chapters you pick go into one file, in reading order.']].map(([v, t, d]) => h('label', { class: 'wz-opt' },
           h('input', { type: 'radio', name: 'wzpack', checked: w.pack === v, onchange: () => { w.pack = v; } }), h('span', {}, h('strong', { text: t }), h('small', { text: d })))))] },
+    { title: 'Show 18+ manga?', cycle: 'melee', say: 'Only if you are an adult.',
+      body: () => [h('p', { text: 'Search can hide manga rated 18+. The default is to hide them.' }), h('div', { class: 'wz-opts', role: 'radiogroup', 'aria-labelledby': 'wzTitle' },
+        [[false, 'No, hide 18+', 'Search shows only all-ages manga.'], [true, 'Yes, I am 18 or older', 'Search also shows adult manga.']].map(([v, t, d]) => h('label', { class: 'wz-opt' },
+          h('input', { type: 'radio', name: 'wzadult', checked: w.adult === v, onchange: () => { w.adult = v; } }), h('span', {}, h('strong', { text: t }), h('small', { text: d })))))] },
     { title: 'All set!', cycle: 'jump', say: 'Yay! Go find something good to read.', party: true,
       body: () => h('ul', { class: 'wz-sum' }, [
         ['Save to', w.outputDir || 'Not chosen'], ['Device', devs.find(([v]) => v === w.device)?.[1] || w.device],
-        ['Language', langName(w.lang)], ['Reading', RTL.find(([v]) => v === w.rtl)[1]], ['Chapters saved as', w.pack ? 'One single book' : 'One file per chapter'],
+        ['Language', langName(w.lang)], ['Reading', RTL.find(([v]) => v === w.rtl)[1]], ['Chapters saved as', w.pack ? 'One single book' : 'One file per chapter'], ['18+ manga', w.adult ? 'Shown' : 'Hidden'],
       ].map(([k, v]) => h('li', {}, h('span', { class: 'hint', text: k }), h('strong', { text: v })))) },
   ];
   const say = h('p', { class: 'wz-say', 'aria-live': 'polite' });
@@ -976,7 +980,7 @@ function openWizard() {
     opener?.focus?.();
   }
   async function finish() {
-    const out = { ...S.settings, outputDir: w.outputDir, device: w.device, lang: w.lang, rtl: w.rtl, packSingle: w.pack };
+    const out = { ...S.settings, outputDir: w.outputDir, device: w.device, lang: w.lang, rtl: w.rtl, packSingle: w.pack, showAdult: w.adult };
     delete out.telegramApiId; delete out.telegramApiHash; delete out.eurocomicsUrl; delete out.telegramChannel;
     try {
       await invoke('set_settings', { settings: out });
@@ -1043,7 +1047,7 @@ renderEmpty(); loadFeed(); renderPanel(); setView('search'); syncPanel();
 $('#queue').append(h('div', { class: 'empty', id: 'queue-empty' }, h('h2', { text: 'Nothing downloading yet' }),
   h('p', { text: 'Pick a manga, choose its chapters, then press Download.' })));
 listen('download-progress', onProgress);
-S.settings = { outputDir: '', device: '', grayscale: true, splitSpreads: true, cropMargins: true, rtl: null, preferListadoManga: true, lang: 'en', telegramChannels: ['Eurocomicsss', 'Junior'], suwayomiUrl: '', batoUrl: '' };
+S.settings = { outputDir: '', device: '', grayscale: true, splitSpreads: true, cropMargins: true, rtl: null, preferListadoManga: true, showAdult: false, hideEcchi: false, lang: 'en', telegramChannels: ['Eurocomicsss', 'Junior'], suwayomiUrl: '', batoUrl: '' };
 try {
   [S.settings, S.devices] = await Promise.all([invoke('get_settings'), invoke('list_devices')]);
 } catch (e) {

@@ -63,7 +63,7 @@ async fn search_manga(state: State<'_, AppState>, query: String, page: u32) -> R
     if query.trim().is_empty() {
         return Ok(SearchPage { items: vec![], has_next: false });
     }
-    anilist::search(&state.http, query.trim(), page).await
+    anilist::search(&state.http, query.trim(), page, state.settings().show_adult, state.settings().hide_ecchi).await
 }
 
 /// Home page rows: trending manga and recent updates in the sources. Never fails (empty rows instead).
@@ -379,7 +379,7 @@ mod live {
     #[ignore]
     async fn anilist_and_mangadex_search() {
         let c = http::client();
-        let p = anilist::search(&c, "berserk", 1).await.unwrap();
+        let p = anilist::search(&c, "berserk", 1, false, true).await.unwrap();
         assert!(p.items.iter().any(|m| m.title.to_lowercase().contains("berserk")));
         let md = sources::all(&c, &settings::defaults(std::path::Path::new("/tmp")), &sources::eurocomics::Eurocomics::new(Arc::new(telegram::Telegram::new(std::env::temp_dir(), None, vec![]))));
         let md = md.iter().find(|s| s.id() == "mangadex").unwrap();
