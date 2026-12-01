@@ -93,14 +93,15 @@ jobs:
         shell: bash
         run: |
           if [ -z "$ART_DEPLOY_KEY" ]; then echo "ART_DEPLOY_KEY not set; building with the default mascot"; exit 0; fi
-          key="$RUNNER_TEMP/art_key"
+          tmp="${RUNNER_TEMP//\\//}" # forward slashes: Windows runners
+          key="$tmp/art_key"
           (umask 077; printf '%s\n' "$ART_DEPLOY_KEY" > "$key")
           trap 'rm -f "$key"' EXIT
           GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
-            git clone --quiet --depth 1 git@github.com:JorgeyGari/zorramanga-art.git "$RUNNER_TEMP/art" 2>/dev/null || { echo "::error::could not clone the private art repo"; exit 1; }
-          rm -rf "$RUNNER_TEMP/art/.git"
+            git clone --quiet --depth 1 git@github.com:JorgeyGari/zorramanga-art.git "$tmp/art" 2>/dev/null || { echo "::error::could not clone the private art repo"; exit 1; }
+          rm -rf "$tmp/art/.git"
           mkdir -p ui/art/private
-          cp -r "$RUNNER_TEMP/art/." ui/art/private/
+          cp -r "$tmp/art/." ui/art/private/
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
