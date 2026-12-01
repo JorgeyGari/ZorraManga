@@ -102,6 +102,11 @@ jobs:
           rm -rf "$tmp/art/.git"
           mkdir -p ui/art/private
           cp -r "$tmp/art/." ui/art/private/
+          # Fox app icon (derived art, so generated here and never committed). Only the files tauri.conf.json bundles are kept.
+          if [ -f ui/art/private/icon-source.png ]; then
+            npx --yes @tauri-apps/cli@2 icon ui/art/private/icon-source.png -o "$tmp/icons"
+            for f in 32x32.png 128x128.png 128x128@2x.png icon.png icon.ico icon.icns; do cp "$tmp/icons/$f" "src-tauri/icons/$f"; done
+          fi
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
