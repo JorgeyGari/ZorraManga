@@ -51,6 +51,8 @@ jobs:
       id: ${{ steps.create.outputs.id }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - id: create
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -58,6 +60,13 @@ jobs:
         run: |
           if [ "$MAJOR" = true ]; then cp "docs/releases/$GITHUB_REF_NAME.md" body.md
           else echo "ZorraManga $GITHUB_REF_NAME. Installed apps update from Settings." > body.md; fi
+          # Changelog from conventional commits since the previous tag; chore/ci/build/test/docs are noise.
+          prev=$(git tag --list 'v*' --sort=-v:refname | grep -vx "$GITHUB_REF_NAME" | head -1 || true)
+          git log --no-merges --format=%s ${prev:+"$prev..$GITHUB_REF_NAME"} > subjects.txt
+          for t in "feat:Features" "fix:Fixes" "perf:Performance" "refactor:Refactoring"; do
+            lines=$(grep -E "^${t%%:*}(\\([^)]*\\))?!?: " subjects.txt | sed -E 's/^[a-z]+(\(([^)]*)\))?(!)?: /- **\2**: /; s/\*\*\*\*: //' || true)
+            [ -z "$lines" ] || printf '\n### %s\n\n%s\n' "${t#*:}" "$lines" >> body.md
+          done
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$GITHUB_REF_NAME" -f name="ZorraManga $GITHUB_REF_NAME" -F body=@body.md -F draft=true --jq .id)
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
