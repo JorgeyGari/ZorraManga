@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const ROW: usize = 12;
+const MAX_SHELVES: usize = 10;
 const CACHE_TTL: Duration = Duration::from_secs(600);
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(10);
 const MANGADEX_RECENT: &str = "MangaDex recent updates";
@@ -22,10 +23,21 @@ pub struct Feed {
     pub recent: Vec<Manga>,
     /// "Recently added/updated in the sources" or "Recently updated on AniList".
     pub recent_label: String,
+    /// Popular shelves per genre, empty ones left out.
+    pub genres: Vec<GenreRow>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct GenreRow {
+    pub genre: String,
+    pub items: Vec<Manga>,
+}
+
+/// Shown when the user picked none.
+const GENRES: [&str; 6] = ["Action", "Romance", "Fantasy", "Comedy", "Horror", "Slice of Life"];
+
 #[derive(Default)]
-pub struct HomeCache(Mutex<Option<(Instant, Feed)>>);
+pub struct HomeCache(Mutex<Option<(Instant, Vec<String>, Feed)>>);
 
 /// MangaDex is the primary source feed; AniList keeps the row populated if it fails.
 pub fn recent_from_sources(v: &Value) -> Vec<Manga> {
@@ -69,9 +81,10 @@ async fn recent_row(c: &reqwest::Client) -> Res<(Vec<Manga>, &'static str)> {
 }
 
 /// Never fails: a row that cannot be loaded is empty. Cached for 10 minutes.
-pub async fn feed(c: &reqwest::Client, cache: &HomeCache) -> Feed {
-    if let Some((t, f)) = &*cache.0.lock().expect("home cache lock") {
-        if t.elapsed() < CACHE_TTL {
+pub async fn feed(c: &reqwest::Client, cache: &HomeCache, fav: &[String]) -> Feed {
+    let genres: Vec<String> = if fav.is_empty() { GENRES.iter().map(|g| g.to_string()).collect() } else { fav.iter().take(MAX_SHELVES).cloned().collect() };
+    if let Some((t, k, f)) = &*cache.0.lock().expect("home cache lock") {
+        if t.elapsed() < CACHE_TTL && *k == genres {
             return f.clone();
         }
     }
@@ -79,12 +92,14 @@ pub async fn feed(c: &reqwest::Client, cache: &HomeCache) -> Feed {
         tokio::join!(
             async { anilist::listing(c, "TRENDING_DESC", ROW as u32).await.unwrap_or_default() },
             async { recent_row(c).await.unwrap_or_default() },
+            async { anilist::genre_listings(c, &genres, ROW as u32).await.unwrap_or_default() },
         )
     };
-    let Ok((popular, (recent, label))) = tokio::time::timeout(TOTAL_TIMEOUT, both).await else { return Feed::default() };
-    let f = Feed { popular, recent, recent_label: label.to_string() };
+    let Ok((popular, (recent, label), by_genre)) = tokio::time::timeout(TOTAL_TIMEOUT, both).await else { return Feed::default() };
+    let rows = genres.iter().zip(by_genre).filter(|(_, v)| !v.is_empty()).map(|(g, items)| GenreRow { genre: g.clone(), items }).collect();
+    let f = Feed { popular, recent, recent_label: label.to_string(), genres: rows };
     if !f.popular.is_empty() || !f.recent.is_empty() {
-        *cache.0.lock().expect("home cache lock") = Some((Instant::now(), f.clone()));
+        *cache.0.lock().expect("home cache lock") = Some((Instant::now(), genres, f.clone()));
     }
     f
 }
@@ -130,9 +145,9 @@ mod tests {
     #[test]
     fn cache_expires_after_ten_minutes() {
         let cache = HomeCache::default();
-        let feed = Feed { popular: vec![], recent: vec![], recent_label: LIBEL.into() };
-        *cache.0.lock().unwrap() = Some((Instant::now() - CACHE_TTL - Duration::from_secs(1), feed.clone()));
-        let cached = cache.0.lock().unwrap().as_ref().is_some_and(|(t, _)| t.elapsed() < CACHE_TTL);
+        let feed = Feed { popular: vec![], recent: vec![], recent_label: LIBEL.into(), genres: vec![] };
+        *cache.0.lock().unwrap() = Some((Instant::now() - CACHE_TTL - Duration::from_secs(1), vec![], feed.clone()));
+        let cached = cache.0.lock().unwrap().as_ref().is_some_and(|(t, _, _)| t.elapsed() < CACHE_TTL);
         assert!(!cached);
     }
 }

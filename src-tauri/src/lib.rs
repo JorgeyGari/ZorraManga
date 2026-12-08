@@ -69,7 +69,7 @@ async fn search_manga(state: State<'_, AppState>, query: String, page: u32) -> R
 /// Home page rows: trending manga and recent updates in the sources. Never fails (empty rows instead).
 #[tauri::command]
 async fn home_feed(state: State<'_, AppState>) -> Result<home::Feed, String> {
-    Ok(home::feed(&state.http, &state.home).await)
+    Ok(home::feed(&state.http, &state.home, &state.settings().fav_genres).await)
 }
 
 /// Distinct candidate titles: merged (Spanish when matched) title first, then AniList titles and synonyms.

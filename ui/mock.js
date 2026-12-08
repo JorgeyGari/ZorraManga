@@ -233,6 +233,7 @@ export async function invoke(cmd, args = {}) {
       return {
         recentLabel: feedFlag === 'fallback' ? 'Recently updated on AniList' : 'Recently added/updated in the sources',
         recent: [MANGA[0], MANGA[1], MANGA[5], MANGA[7], MANGA[9], MANGA[10]], popular: [MANGA[2], MANGA[4], MANGA[3], MANGA[6], MANGA[8], MANGA[11]],
+        genres: (settings.favGenres?.length ? settings.favGenres : ['Action', 'Romance', 'Fantasy']).map((genre) => ({ genre, items: MANGA.filter((m) => m.genres.includes(genre)) })).filter((g) => g.items.length),
       };
     }
     case 'search_manga': {

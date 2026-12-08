@@ -91,6 +91,9 @@ pub struct Settings {
     /// Hide Ecchi-tagged manga in search, even when 18+ is shown.
     #[serde(default)]
     pub hide_ecchi: bool,
+    /// Genres picked in first setup; they get the home shelves. Empty = default genres.
+    #[serde(default)]
+    pub fav_genres: Vec<String>,
 }
 
 fn yes() -> bool {

@@ -74,6 +74,15 @@ pub async fn listing(c: &reqwest::Client, sort: &str, n: u32) -> Res<Vec<Manga>>
     Ok(parse(&v)?.items)
 }
 
+/// Top-trending manga for each genre, one aliased GraphQL request.
+pub async fn genre_listings(c: &reqwest::Client, genres: &[String], n: u32) -> Res<Vec<Vec<Manga>>> {
+    let body: String = (0..genres.len()).map(|i| format!("g{i}:Page(page:1,perPage:$n){{media(type:MANGA,sort:POPULARITY_DESC,genre:{},isAdult:false){{{FIELDS}}}}} ", json!(genres[i]))).collect();
+    let q = format!("query($n:Int){{{body}}}");
+    let v = http::post_json(c, URL, &json!({"query": q, "variables": {"n": n}}), "AniList genres").await?;
+    check_errors(&v)?;
+    Ok((0..genres.len()).map(|i| v["data"][format!("g{i}")]["media"].as_array().map(|a| a.iter().filter_map(media_to_manga).collect()).unwrap_or_default()).collect())
+}
+
 /// Best AniList match for each name, all in one aliased GraphQL request (`None` when nothing was found).
 pub async fn match_titles(c: &reqwest::Client, names: &[String]) -> Res<Vec<Option<Manga>>> {
     let decl: String = (0..names.len()).map(|i| format!("$s{i}:String,")).collect();

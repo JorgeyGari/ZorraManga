@@ -25,9 +25,8 @@ const ES = {
   // home and search
   'Searching manga': 'Buscando manga', 'Loading suggestions': 'Cargando sugerencias', 'Search for a manga to start': 'Busca un manga para empezar',
   'Recently added/updated': 'Añadidos o actualizados recientemente', 'Recently added/updated in the sources': 'Añadidos o actualizados recientemente en las fuentes',
-  'Recently updated on AniList': 'Actualizados recientemente en AniList', 'Recently added or updated': 'Añadidos o actualizados recientemente',
-  'Popular': 'Populares', 'Recently added or updated, scroll sideways': 'Añadidos o actualizados recientemente, desplázate hacia los lados',
-  'Popular, scroll sideways': 'Populares, desplázate hacia los lados', 'Recently updated on AniList, scroll sideways': 'Actualizados recientemente en AniList, desplázate hacia los lados',
+  'Recently updated on AniList': 'Actualizados recientemente en AniList',
+  'Popular': 'Populares',
   'Could not load suggestions.': 'No se pudieron cargar las sugerencias.', 'Try again': 'Reintentar', 'No suggestions came back': 'No llegaron sugerencias',
   'Search failed': 'La búsqueda falló', 'Check your connection and try again': 'Comprueba tu conexión e inténtalo de nuevo',
   'Check the spelling or try the original title.': 'Revisa la ortografía o prueba con el título original.', 'Show more results': 'Mostrar más resultados',
@@ -92,12 +91,31 @@ const ES = {
   'Save to': 'Guardar en', 'Device': 'Dispositivo', 'Reading': 'Lectura', 'Chapters saved as': 'Capítulos guardados como', 'Not chosen': 'Sin elegir',
   'Back': 'Atrás', 'Next': 'Siguiente', "Let's go": 'Vamos', 'Skip for now': 'Omitir por ahora', 'Start reading': 'Empezar a leer', 'Setup done': 'Configuración lista',
   'You can change these any time in Settings.': 'Puedes cambiarlo cuando quieras en Ajustes.',
+  'Show 18+ manga in search': 'Mostrar manga +18 en la búsqueda', 'Hide Ecchi-tagged manga': 'Ocultar manga con la etiqueta Ecchi',
+  'Show 18+ manga?': '¿Mostrar manga +18?', 'Only if you are an adult.': 'Solo si eres mayor de edad.',
+  'Search can hide manga rated 18+. The default is to hide them.': 'La búsqueda puede ocultar el manga clasificado +18. Por defecto se oculta.',
+  'No, hide 18+': 'No, ocultar +18', 'Search shows only all-ages manga.': 'La búsqueda muestra solo manga para todos los públicos.',
+  'Yes, I am 18 or older': 'Sí, tengo 18 años o más', 'Search also shows adult manga.': 'La búsqueda también muestra manga para adultos.',
+  'Do you want your chapters together in one book?': '¿Quieres tus capítulos juntos en un solo libro?',
+  '18+ manga': 'Manga +18', 'Shown': 'Se muestra', 'Hidden': 'Oculto',
+  'What do you like to read?': '¿Qué te gusta leer?', 'Pick a few. They get their own shelves on the home page.': 'Elige unos cuantos. Tendrán su propia estantería en la página de inicio.',
+  'Genres': 'Géneros', 'Default shelves': 'Estanterías por defecto', 'Favourite genres': 'Géneros favoritos', 'Favourite genres (shelves on the home page)': 'Géneros favoritos (estanterías en la página de inicio)',
+  // genres
+  'Action': 'Acción', 'Adventure': 'Aventura', 'Comedy': 'Comedia', 'Fantasy': 'Fantasía', 'Horror': 'Terror', 'Music': 'Música', 'Mystery': 'Misterio',
+  'Psychological': 'Psicológico', 'Sci-Fi': 'Ciencia ficción', 'Slice of Life': 'Recuentos de la vida', 'Sports': 'Deportes', 'Supernatural': 'Sobrenatural', 'Thriller': 'Suspense',
+  // telegram dialog
+  'under API development tools': 'en Herramientas de desarrollo de API', 'Confirm': 'Confirmar', 'Disconnect': 'Desconectar', 'Two-step password': 'Contraseña de dos pasos',
+  'The API ID is a number, like 1234567. Copy it from my.telegram.org.': 'El API ID es un número, como 1234567. Cópialo de my.telegram.org.',
+  'You need an API ID and an API hash from Telegram. Create them at': 'Necesitas un API ID y un API hash de Telegram. Créalos en',
   // misc
   'All languages': 'Todos los idiomas',
 };
 
 // numbers and names inside the text: [pattern, template]; $1.. are the captures
 const PAT = [
+  [/^Popular in (.+)$/, (m) => `Populares en ${tr(m[1])}`],
+  [/^Choose up to (\d+), or none\.$/, (m) => `Elige hasta ${m[1]}, o ninguno.`],
+  [/^Scroll (left|right), (.+)$/, (m) => `Desplazar a la ${m[1] === 'left' ? 'izquierda' : 'derecha'}: ${tr(m[2])}`],
   [/^(\d+) books \(about (\d+ \w+) each\)$/, (m) => `${m[1]} libros (unos ${tr(m[2])} cada uno)`],
   [/^Type numbers like 1-20, 25 \(not "(.*)"\)\.$/, (m) => `Escribe números como 1-20, 25 (no "${m[1]}").`],
   [/^No (chapter|volume) matches that\.$/, (m) => `Ningún ${m[1] === 'chapter' ? 'capítulo' : 'tomo'} coincide.`],
