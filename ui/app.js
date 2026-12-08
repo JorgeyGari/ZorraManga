@@ -197,6 +197,17 @@ function tile(m) {
   }, h('span', { class: 'book' }, h('span', { class: 'art' }, c)));
 }
 
+function shelf(key, title, items) {
+  const list = h('ul', { class: 'feed-scroll', tabindex: '0', 'aria-label': title }, items.map((m) => h('li', {}, tile(m))));
+  const arrow = (dir, label) => h('button', { type: 'button', class: `shelf-arrow ${dir}`, 'aria-label': `${label} ${title}`, text: dir === 'prev' ? '‹' : '›',
+    onclick: () => list.scrollBy({ left: (dir === 'prev' ? -1 : 1) * list.clientWidth * 0.85, behavior: 'smooth' }) });
+  const prev = arrow('prev', 'Scroll left,'), next = arrow('next', 'Scroll right,');
+  const sync = () => { prev.hidden = list.scrollLeft < 4; next.hidden = list.scrollLeft + list.clientWidth >= list.scrollWidth - 4; };
+  list.addEventListener('scroll', sync, { passive: true });
+  new ResizeObserver(sync).observe(list);
+  return h('section', { class: 'feed-row', 'aria-labelledby': `feed-${key}` }, h('h2', { id: `feed-${key}`, text: title }), h('div', { class: 'shelf' }, prev, list, next));
+}
+
 function renderEmpty() {
   const f = S.feed;
   let rows;
@@ -205,14 +216,12 @@ function renderEmpty() {
   } else if (typeof f === 'string') {
     rows = h('p', { class: 'inline-err' }, 'Could not load suggestions. ', h('button', { type: 'button', class: 'link', text: 'Try again', onclick: loadFeed }));
   } else {
-    rows = ['recent', 'popular'].map((key) => {
-      const items = f[key];
-      if (!Array.isArray(items) || !items.length) return null;
-      return h('section', { class: 'feed-row', 'aria-labelledby': `feed-${key}` },
-        h('h2', { id: `feed-${key}`, text: key === 'recent' ? (f.recentLabel || 'Recently added/updated') : 'Popular' }),
-        h('ul', { class: 'feed-scroll', tabindex: '0', 'aria-label': `${key === 'recent' ? (f.recentLabel || 'Recently added or updated') : 'Popular'}, scroll sideways` },
-          items.map((m) => h('li', {}, tile(m)))));
-    });
+    const shelves = [
+      ['recent', f.recentLabel || 'Recently added/updated', f.recent],
+      ['popular', 'Popular', f.popular],
+      ...(Array.isArray(f.genres) ? f.genres.map((g) => [`g-${g.genre.replace(/\W+/g, '-')}`, `Popular in ${g.genre}`, g.items]) : []),
+    ];
+    rows = shelves.map(([key, title, items]) => Array.isArray(items) && items.length ? shelf(key, title, items) : null);
   }
   put($('#results'), h('p', { class: 'hint home-prompt', text: 'Search for a manga to start' }), rows);
 }
@@ -826,7 +835,7 @@ $('#tgBox').addEventListener('keydown', (e) => {
 
 /* ---------- settings sheet ---------- */
 const LANGS = ['en', 'es', 'es-la', 'pt-br', 'fr', 'de', 'it', 'ru', 'id', 'vi', 'pl', 'tr'];
-let sheetOpener = null;
+let sheetOpener = null, sheetGenres = new Set();
 function openSheet(section) {
   const f = $('#settingsForm'), s = S.settings;
   sheetOpener = document.activeElement;
@@ -838,6 +847,8 @@ function openSheet(section) {
   f.rtl.value = s.rtl == null ? 'auto' : s.rtl ? 'rtl' : 'ltr';
   f.uiLang.value = uiLang();
   for (const k of ['grayscale', 'splitSpreads', 'cropMargins', 'preferListadoManga', 'packSingle', 'minorUpdates', 'showAdult', 'hideEcchi']) f[k].checked = !!s[k];
+  sheetGenres = new Set(s.favGenres || []);
+  put($('#genrePick'), genrePicker(sheetGenres, 'Favourite genres'));
   f.telegramChannels.value = (s.telegramChannels || []).join('\n');
   f.suwayomiUrl.value = s.suwayomiUrl || ''; f.batoUrl.value = s.batoUrl || '';
   $('#settingsBtn').setAttribute('aria-expanded', 'true');
@@ -882,7 +893,7 @@ $('#settingsForm').addEventListener('submit', async (e) => {
     ...S.settings, // keeps fields this form does not edit
     outputDir: f.outputDir.value.trim(), device: f.device.value, lang: f.lang.value,
     rtl: f.rtl.value === 'auto' ? null : f.rtl.value === 'rtl',
-    grayscale: f.grayscale.checked, splitSpreads: f.splitSpreads.checked, cropMargins: f.cropMargins.checked, preferListadoManga: f.preferListadoManga.checked, packSingle: f.packSingle.checked, minorUpdates: f.minorUpdates.checked, showAdult: f.showAdult.checked, hideEcchi: f.hideEcchi.checked,
+    grayscale: f.grayscale.checked, splitSpreads: f.splitSpreads.checked, cropMargins: f.cropMargins.checked, preferListadoManga: f.preferListadoManga.checked, packSingle: f.packSingle.checked, minorUpdates: f.minorUpdates.checked, showAdult: f.showAdult.checked, hideEcchi: f.hideEcchi.checked, favGenres: [...sheetGenres],
     telegramChannels: parseChannels(f.telegramChannels.value), suwayomiUrl: f.suwayomiUrl.value.trim(), batoUrl: f.batoUrl.value.trim(),
   };
   // Telegram keys change only through tg_set_credentials; the backend keeps the stored ones.
@@ -892,6 +903,7 @@ $('#settingsForm').addEventListener('submit', async (e) => {
     S.settings = { ...S.settings, ...next };
     setUiLang(f.uiLang.value);
     closeSheet();
+    loadFeed(); // genre shelves may have changed
     toast('Settings saved', 'New downloads use these options.', 'aqua');
   } catch (err) {
     fail('Settings not saved', String(err), 'Check that the output folder exists and can be written to');
@@ -900,12 +912,26 @@ $('#settingsForm').addEventListener('submit', async (e) => {
 
 /* ---------- first-run setup ---------- */
 const SETUP_KEY = 'setupDone';
+// AniList's genres minus the adult ones. The home page gives the first MAX_GENRES picked their own shelf (MAX_SHELVES in home.rs).
+const GENRES = ['Action', 'Adventure', 'Comedy', 'Drama', 'Fantasy', 'Horror', 'Mahou Shoujo', 'Mecha', 'Music', 'Mystery', 'Psychological', 'Romance', 'Sci-Fi', 'Slice of Life', 'Sports', 'Supernatural', 'Thriller'];
+const MAX_GENRES = 10;
+// Toggle buttons over `set`; repaints itself on every click.
+function genrePicker(set, label) {
+  const box = h('div', { class: 'wz-genres', role: 'group', 'aria-label': label });
+  const paint = () => put(box, GENRES.map((g) => h('button', {
+    type: 'button', class: 'pill small ' + (set.has(g) ? 'primary' : 'ghost'), text: g, 'aria-pressed': String(set.has(g)),
+    disabled: !set.has(g) && set.size >= MAX_GENRES,
+    onclick: () => { set.has(g) ? set.delete(g) : set.add(g); paint(); },
+  })));
+  paint();
+  return box;
+}
 const girl = (cycle, cls = '') => h('span', { class: `wz-girl ${cls}`, 'aria-hidden': 'true' }, h('span', { class: `girl girl-${cycle}` }));
 function openWizard() {
   if ($('#wizard')) return;
   const opener = document.activeElement;
   const s = S.settings;
-  const w = { i: 0, outputDir: s.outputDir || '', device: s.device || '', lang: s.lang || 'en', rtl: s.rtl ?? null, pack: !!s.packSingle, adult: !!s.showAdult };
+  const w = { i: 0, outputDir: s.outputDir || '', device: s.device || '', lang: s.lang || 'en', rtl: s.rtl ?? null, pack: !!s.packSingle, adult: !!s.showAdult, genres: new Set(s.favGenres || []) };
   const sel = (key, opts) => {
     const el = h('select', { 'aria-labelledby': 'wzTitle', onchange: () => { w[key] = el.value; } }, opts.map(([v, t]) => h('option', { value: v, text: t })));
     el.value = w[key];
@@ -941,10 +967,12 @@ function openWizard() {
       body: () => [h('p', { text: 'Search can hide manga rated 18+. The default is to hide them.' }), h('div', { class: 'wz-opts', role: 'radiogroup', 'aria-labelledby': 'wzTitle' },
         [[false, 'No, hide 18+', 'Search shows only all-ages manga.'], [true, 'Yes, I am 18 or older', 'Search also shows adult manga.']].map(([v, t, d]) => h('label', { class: 'wz-opt' },
           h('input', { type: 'radio', name: 'wzadult', checked: w.adult === v, onchange: () => { w.adult = v; } }), h('span', {}, h('strong', { text: t }), h('small', { text: d })))))] },
+    { title: 'What do you like to read?', cycle: 'shoot', say: 'Pick a few. They get their own shelves on the home page.',
+      body: () => [h('p', { text: `Choose up to ${MAX_GENRES}, or none.` }), genrePicker(w.genres, 'Genres')] },
     { title: 'All set!', cycle: 'jump', say: 'Yay! Go find something good to read.', party: true,
       body: () => h('ul', { class: 'wz-sum' }, [
         ['Save to', w.outputDir || 'Not chosen'], ['Device', devs.find(([v]) => v === w.device)?.[1] || w.device],
-        ['Language', langName(w.lang)], ['Reading', RTL.find(([v]) => v === w.rtl)[1]], ['Chapters saved as', w.pack ? 'One single book' : 'One file per chapter'], ['18+ manga', w.adult ? 'Shown' : 'Hidden'],
+        ['Language', langName(w.lang)], ['Reading', RTL.find(([v]) => v === w.rtl)[1]], ['Chapters saved as', w.pack ? 'One single book' : 'One file per chapter'], ['18+ manga', w.adult ? 'Shown' : 'Hidden'], ['Genres', w.genres.size ? [...w.genres].join(', ') : 'Default shelves'],
       ].map(([k, v]) => h('li', {}, h('span', { class: 'hint', text: k }), h('strong', { text: v })))) },
   ];
   const say = h('p', { class: 'wz-say', 'aria-live': 'polite' });
@@ -980,11 +1008,12 @@ function openWizard() {
     opener?.focus?.();
   }
   async function finish() {
-    const out = { ...S.settings, outputDir: w.outputDir, device: w.device, lang: w.lang, rtl: w.rtl, packSingle: w.pack, showAdult: w.adult };
+    const out = { ...S.settings, outputDir: w.outputDir, device: w.device, lang: w.lang, rtl: w.rtl, packSingle: w.pack, showAdult: w.adult, favGenres: [...w.genres] };
     delete out.telegramApiId; delete out.telegramApiHash; delete out.eurocomicsUrl; delete out.telegramChannel;
     try {
       await invoke('set_settings', { settings: out });
       S.settings = { ...S.settings, ...out };
+      loadFeed(); // re-renders only on the empty home view
       close();
       toast('Setup done', 'You can change these any time in Settings.', 'aqua');
     } catch (e) {
