@@ -1,5 +1,5 @@
 import { invoke, listen, mocked, openExternal } from './api.js';
-import { startI18n, setUiLang, uiLang } from './i18n.js';
+import { startI18n, setUiLang, uiLang, t } from './i18n.js';
 import { mascot } from './mascot.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -972,7 +972,7 @@ function openWizard() {
     { title: 'All set!', cycle: 'jump', say: 'Yay! Go find something good to read.', party: true,
       body: () => h('ul', { class: 'wz-sum' }, [
         ['Save to', w.outputDir || 'Not chosen'], ['Device', devs.find(([v]) => v === w.device)?.[1] || w.device],
-        ['Language', langName(w.lang)], ['Reading', RTL.find(([v]) => v === w.rtl)[1]], ['Chapters saved as', w.pack ? 'One single book' : 'One file per chapter'], ['18+ manga', w.adult ? 'Shown' : 'Hidden'], ['Genres', w.genres.size ? [...w.genres].join(', ') : 'Default shelves'],
+        ['Language', langName(w.lang)], ['Reading', RTL.find(([v]) => v === w.rtl)[1]], ['Chapters saved as', w.pack ? 'One single book' : 'One file per chapter'], ['18+ manga', w.adult ? 'Shown' : 'Hidden'], ['Genres', w.genres.size ? [...w.genres].map(t).join(', ') : 'Default shelves'],
       ].map(([k, v]) => h('li', {}, h('span', { class: 'hint', text: k }), h('strong', { text: v })))) },
   ];
   const say = h('p', { class: 'wz-say', 'aria-live': 'polite' });
