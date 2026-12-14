@@ -1076,7 +1076,7 @@ renderEmpty(); loadFeed(); renderPanel(); setView('search'); syncPanel();
 $('#queue').append(h('div', { class: 'empty', id: 'queue-empty' }, h('h2', { text: 'Nothing downloading yet' }),
   h('p', { text: 'Pick a manga, choose its chapters, then press Download.' })));
 listen('download-progress', onProgress);
-S.settings = { outputDir: '', device: '', grayscale: true, splitSpreads: true, cropMargins: true, rtl: null, preferListadoManga: true, showAdult: false, hideEcchi: false, lang: 'en', telegramChannels: ['Eurocomicsss', 'Junior'], suwayomiUrl: '', batoUrl: '' };
+S.settings = { outputDir: '', device: '', grayscale: true, splitSpreads: true, cropMargins: true, rtl: null, preferListadoManga: true, showAdult: false, hideEcchi: false, lang: 'en', telegramChannels: ['Eurocomicss', 'Junior'], suwayomiUrl: '', batoUrl: '' };
 try {
   [S.settings, S.devices] = await Promise.all([invoke('get_settings'), invoke('list_devices')]);
 } catch (e) {

@@ -101,7 +101,7 @@ fn yes() -> bool {
 }
 
 pub fn default_channels() -> Vec<String> {
-    vec!["Eurocomicsss".into(), "Junior".into()]
+    vec!["Eurocomicss".into(), "Junior".into()]
 }
 
 impl Settings {
@@ -117,7 +117,7 @@ impl Settings {
         }
         if seen.is_empty() {
             seen = match self.telegram_channel.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
-                Some(c) if !c.eq_ignore_ascii_case("Eurocomicsss") => vec![c.to_string()],
+                Some(c) if !["Eurocomicsss", "Eurocomicss"].iter().any(|o| c.eq_ignore_ascii_case(o)) => vec![c.to_string()],
                 _ => default_channels(),
             };
         }

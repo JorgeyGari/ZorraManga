@@ -76,10 +76,10 @@ mod tests {
             load(&p, defaults(Path::new("/tmp"))).telegram_channels
         };
         // old default -> full default list; custom name stays alone; list wins over legacy; whitespace/dupes cleaned
-        assert_eq!(with(serde_json::json!({"telegramChannel": "Eurocomicsss"})), ["Eurocomicsss", "Junior"]);
+        assert_eq!(with(serde_json::json!({"telegramChannel": "Eurocomicsss"})), ["Eurocomicss", "Junior"]);
         assert_eq!(with(serde_json::json!({"telegramChannel": "My Chat"})), ["My Chat"]);
         assert_eq!(with(serde_json::json!({"telegramChannel": "Old", "telegramChannels": ["A", " a ", "B  C", ""]})), ["A", "B C"]);
-        assert_eq!(with(serde_json::json!({})), ["Eurocomicsss", "Junior"]);
+        assert_eq!(with(serde_json::json!({})), ["Eurocomicss", "Junior"]);
         let raw = serde_json::to_string(&load(&p, defaults(Path::new("/tmp")))).unwrap();
         assert!(raw.contains("telegramChannels") && !raw.contains("\"telegramChannel\""));
         std::fs::remove_dir_all(dir).ok();
