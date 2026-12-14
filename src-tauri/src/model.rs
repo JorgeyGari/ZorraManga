@@ -94,6 +94,10 @@ pub struct Settings {
     /// Genres picked in first setup; they get the home shelves. Empty = default genres.
     #[serde(default)]
     pub fav_genres: Vec<String>,
+    /// Look for the chapter starts of volumes that come without a table of contents (see `chapters.rs`).
+    /// `None` = the UI asks before each such download; unanswered counts as no.
+    #[serde(default)]
+    pub infer_chapters: Option<bool>,
 }
 
 fn yes() -> bool {

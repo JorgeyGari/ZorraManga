@@ -430,7 +430,11 @@ async fn one_volume(job: &Job, source: &dyn Source, http: &reqwest::Client, ch: 
     crate::timing::add("extract", t.elapsed(), std::fs::metadata(&archive).map(|m| m.len()).unwrap_or(0));
     let total = pages.len() as u32;
     // The books have no table of contents: find the chapter starts (pictures of the same chapters in other sources).
-    let starts = job.refs.infer(http, &job.meta, ch.volume.as_deref().unwrap_or(&ch.number), &pages, &job.cancel, &|n, t| send("packing", n as u32, t as u32, "pages", None)).await;
+    let starts = if job.settings.infer_chapters == Some(true) {
+        job.refs.infer(http, &job.meta, ch.volume.as_deref().unwrap_or(&ch.number), &pages, &job.cancel, &|n, t| send("packing", n as u32, t as u32, "pages", None)).await
+    } else {
+        Vec::new()
+    };
     if job.cancel.load(Ordering::Relaxed) {
         return Ok(None);
     }

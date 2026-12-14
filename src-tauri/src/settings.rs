@@ -18,6 +18,7 @@ pub fn defaults(download_dir: &Path) -> Settings {
         show_adult: false,
         hide_ecchi: false,
         fav_genres: vec![],
+        infer_chapters: None,
         telegram_api_id: None,
         telegram_api_hash: None,
         telegram_channels: crate::model::default_channels(),
