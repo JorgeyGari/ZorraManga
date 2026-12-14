@@ -24,6 +24,8 @@ const MAX_DIST: u32 = 14;
 const REF_PAGES: usize = 2;
 /// Chapters fetched at most while looking for any chapter of the volume (4 at a time), per source.
 const MAX_PROBES: usize = 60;
+/// Distance at which a match found for a missing chapter is trusted without asking the remaining lists.
+const SURE_DIST: u32 = 8;
 /// Chapters in a row that may fail to match inside a volume before the search on that side ends.
 const MAX_SKIPS: usize = 1;
 /// Sources with the series tried per volume.
@@ -66,15 +68,20 @@ fn flat(h: u64) -> bool {
 }
 
 /// Page that the chapter opens on. Every reference page `k` is looked up; the closest match wins (earlier `k`
-/// on ties) and the chapter starts `k` pages before it, as in the source. `None` when nothing is close enough.
-fn find_page(pages: &[Option<u64>], hs: &[u64]) -> Option<usize> {
+/// on ties) and the chapter starts `k` pages before it, as in the source. Only starts inside `allowed` and
+/// matches of at most `max` differing bits count. Returns (distance, start page).
+fn find_page_in(pages: &[Option<u64>], hs: &[u64], allowed: &std::ops::Range<usize>, max: u32) -> Option<(u32, usize)> {
     hs.iter()
         .enumerate()
         .filter(|(_, &h)| !flat(h))
-        .filter_map(|(k, &h)| pages.iter().enumerate().map(|(j, &p)| (dist(p, h), k, j)).min())
-        .filter(|&(d, ..)| d <= MAX_DIST)
+        .filter_map(|(k, &h)| pages.iter().enumerate().filter(|(j, _)| allowed.contains(&j.saturating_sub(k))).map(|(j, &p)| (dist(p, h), k, j)).min())
+        .filter(|&(d, ..)| d <= max)
         .min()
-        .map(|(_, k, j)| j.saturating_sub(k))
+        .map(|(d, k, j)| (d, j.saturating_sub(k)))
+}
+
+fn find_page(pages: &[Option<u64>], hs: &[u64]) -> Option<usize> {
+    find_page_in(pages, hs, &(0..pages.len()), MAX_DIST).map(|(_, j)| j)
 }
 
 /// First page of every chapter, given the hashes of its first reference pages. `None` unless every chapter
@@ -259,7 +266,49 @@ impl Refs {
         let (a, ja) = anchor?;
         let got = grow(a, ja, n, at).await;
         // one hit alone could be a look-alike page
-        (got.len() >= 2).then(|| got.into_iter().map(|(k, page)| Start { page, number: list[k].number.clone() }).collect())
+        if got.len() < 2 {
+            return None;
+        }
+        let mut starts: Vec<Start> = got.into_iter().map(|(k, page)| Start { page, number: list[k].number.clone() }).collect();
+        self.extend(http, meta, hashes, &mut starts).await;
+        Some(starts)
+    }
+
+    /// Start page of chapter `number` among the book pages whose start falls in `allowed`, from the first pages
+    /// of that chapter in every list of every source (all languages): a list may lack the chapter or letter it
+    /// too differently, and in one source it may be the only list that works. Stops at the first confident match
+    /// (`SURE_DIST`), else takes the closest of all.
+    async fn edge_search(&self, http: &reqwest::Client, meta: &Metadata, hashes: &[Option<u64>], number: f64, allowed: &std::ops::Range<usize>) -> Option<usize> {
+        let mut best: Option<(u32, usize)> = None;
+        for i in 0..self.sources.len() {
+            let Some(s) = self.series(i, meta).await else { continue };
+            for lang in &s.langs {
+                let Some(list) = self.list(i, &s, lang).await else { continue };
+                let Some(c) = list.iter().find(|c| c.number.trim().parse::<f64>().ok() == Some(number)) else { continue };
+                let hs = self.firsts(http, i, c).await;
+                if let Some(m) = find_page_in(hashes, &hs, allowed, MAX_DIST) {
+                    if m.0 <= SURE_DIST {
+                        return Some(m.1);
+                    }
+                    best = best.min(Some(m)).or(Some(m));
+                }
+            }
+        }
+        best.map(|(_, start)| start)
+    }
+
+    /// Chapters right before and after the found window: the list that gave the window may lack them
+    /// (Punpun 1 is missing from MangaDex English) or fail to match them, other lists often have them.
+    async fn extend(&self, http: &reqwest::Client, meta: &Metadata, hashes: &[Option<u64>], starts: &mut Vec<Start>) {
+        let whole = |s: &Start| s.number.trim().parse::<f64>().ok().filter(|n| n.fract() == 0.0);
+        while let Some((n, page)) = starts.first().and_then(|s| Some((whole(s)?, s.page))).filter(|(n, _)| *n >= 2.0) {
+            let Some(start) = self.edge_search(http, meta, hashes, n - 1.0, &(0..page)).await else { break };
+            starts.insert(0, Start { page: start, number: (n - 1.0).to_string() });
+        }
+        while let Some((n, page)) = starts.last().and_then(|s| Some((whole(s)?, s.page))) {
+            let Some(start) = self.edge_search(http, meta, hashes, n + 1.0, &(page + 1..hashes.len())).await else { break };
+            starts.push(Start { page: start, number: (n + 1.0).to_string() });
+        }
     }
 
     /// Chapter starts of the volume whose pages are `pages`. Empty when no source has the chapters or the
@@ -369,6 +418,14 @@ mod tests {
         assert_eq!(grow(3, 30, 7, two).await, [(3, 30)]);
         let order = |k: usize| async move { [Some(50), Some(5), Some(20)][k] }; // 0 would start after 1's successor 2: dropped
         assert_eq!(grow(0, 50, 3, order).await, [(0, 50)]);
+    }
+
+    #[test]
+    fn only_starts_in_the_allowed_range_count() {
+        let pages: Vec<Option<u64>> = (1..=6).map(|s| dhash(&art(s, 10, 100))).collect();
+        let h = vec![dhash(&art(3, 0, 70)).unwrap()];
+        assert_eq!(find_page_in(&pages, &h, &(0..4), MAX_DIST).map(|m| m.1), Some(2));
+        assert_eq!(find_page_in(&pages, &h, &(0..2), MAX_DIST), None);
     }
 
     #[test]
