@@ -78,29 +78,15 @@ pub fn score(query: &str, candidate: &str) -> f32 {
     if q.chars().count() >= 4 && r < 0.9 && extra <= 1 && (n == q || n.starts_with(&format!("{q} ")) || n.ends_with(&format!(" {q}"))) {
         return r.max(0.78);
     }
+    // Localised titles ("Buenas Noches, Punpun" vs "Oyasumi Punpun"): a long closing name shared with the query.
+    // shortcut: last token only, upgrade if a series puts its name first.
+    if n.rsplit(' ').next().is_some_and(|last| last.chars().count() >= 6 && q.split(' ').any(|t| t == last)) {
+        return r.max(0.78);
+    }
     r
 }
 
 pub const MATCH_THRESHOLD: f32 = 0.75;
-
-/// Best `(score, id)` per index entry across all query titles, keeping entries above the threshold
-/// and within 0.03 of the best, best first. Empty when nothing is confident enough.
-pub fn rank<'a>(queries: &[String], index: &'a [(u32, String)]) -> Vec<(f32, &'a (u32, String))> {
-    let mut v: Vec<_> = index
-        .iter()
-        .filter_map(|e| {
-            let s = queries.iter().map(|q| score(q, &e.1)).fold(0.0f32, f32::max);
-            (s >= MATCH_THRESHOLD).then_some((s, e))
-        })
-        .collect();
-    // ties: Castellano/untagged editions first, then lowest id
-    let pref = |t: &str| !t.to_lowercase().contains("(catal") && !t.to_lowercase().contains("(euskera") && !t.to_lowercase().contains("(galego");
-    v.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap().then(pref(&b.1 .1).cmp(&pref(&a.1 .1))).then(a.1 .0.cmp(&b.1 .0)));
-    if let Some(top) = v.first().map(|x| x.0) {
-        v.retain(|x| x.0 >= top - 0.03);
-    }
-    v
-}
 
 #[cfg(test)]
 mod tests {
@@ -115,19 +101,19 @@ mod tests {
 
     #[test]
     fn threshold_rejects_lookalikes() {
-        let idx: Vec<(u32, String)> = vec![
-            (1, "Berserk (Panini)".into()),
-            (2, "Berserk: Guía Oficial".into()),
-            (3, "Berserker (Otro)".into()),
-            (4, "Naruto".into()),
-        ];
-        let q = vec!["Berserk".to_string()];
-        let ids: Vec<u32> = rank(&q, &idx).iter().map(|x| x.1 .0).collect();
-        assert_eq!(ids, [1]);
-        assert!(rank(&["One Piece".to_string()], &idx).is_empty());
-        // any of several titles may match; accents and case ignored
-        let q2 = vec!["Nope".to_string(), "NARUTO".to_string()];
-        assert_eq!(rank(&q2, &idx)[0].1 .0, 4);
+        for bad in ["Berserk: Guía Oficial", "Naruto"] {
+            assert!(score("Berserk", bad) < MATCH_THRESHOLD, "{bad}");
+        }
+        assert!(score("Berserk", "Berserker (Otro)") < score("Berserk", "Berserk (Panini)"));
+        assert!(score("Berserk", "Berserk (Panini)") >= MATCH_THRESHOLD);
+        assert!(score("NARUTO", "Naruto") >= MATCH_THRESHOLD); // accents and case ignored
         assert!((score("Berserk", "Berserk (X)") - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn localised_titles_share_closing_name() {
+        assert!(score("Oyasumi Punpun", "Buenas Noches, Punpun") >= MATCH_THRESHOLD);
+        assert!(score("Ijiranaide, Nagatoro-san", "No me rayes, Nagatoro") >= MATCH_THRESHOLD);
+        assert!(score("Berserk", "Berserk: Guía Oficial") < MATCH_THRESHOLD);
     }
 }

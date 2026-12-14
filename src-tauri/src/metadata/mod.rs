@@ -213,7 +213,7 @@ impl Providers {
         Self {
             cache: Default::default(),
             details: Default::default(),
-            listado: listado::ListadoManga::new(c.clone(), cache_dir.clone().join("listadomanga-index.json")),
+            listado: listado::ListadoManga::new(c.clone()),
             jikan: jikan::Jikan::new(c.clone()),
             http: c,
             cache_dir,
@@ -343,7 +343,7 @@ mod tests {
 
     fn li() -> Metadata {
         let c = listado::parse_collection(include_str!("fixtures/collection.html")).unwrap();
-        let mut m = listado::to_metadata(2689, &c);
+        let mut m = listado::to_metadata("berserk-maximum-castellano-qcnkj", &c);
         m.match_confidence = Some(1.0);
         m
     }
@@ -372,7 +372,7 @@ mod tests {
         assert_eq!(m.field_sources["demographic"], "anilist"); // listado lacks it
         assert_eq!(m.field_sources["tags"], "anilist"); // first non-empty wins, never overwritten
         assert_eq!(m.field_sources["score"], "anilist");
-        assert_eq!((m.ids.anilist, m.ids.mal, m.ids.listadomanga.as_deref()), (Some(30002), Some(2), Some("2689")));
+        assert_eq!((m.ids.anilist, m.ids.mal, m.ids.listadomanga.as_deref()), (Some(30002), Some(2), Some("berserk-maximum-castellano-qcnkj")));
         assert!(m.spanish_edition && m.volume_info.len() == 2);
         assert_eq!(m.links.len(), 3);
     }
@@ -384,7 +384,7 @@ mod tests {
         assert!(!m.summary.starts_with("Edición"));
         assert_eq!(m.publisher.as_deref(), Some("Young Animal"));
         assert!(m.spanish_edition && m.volume_info.is_empty());
-        assert_eq!(m.ids.listadomanga.as_deref(), Some("2689"));
+        assert_eq!(m.ids.listadomanga.as_deref(), Some("berserk-maximum-castellano-qcnkj"));
     }
 
     #[test]

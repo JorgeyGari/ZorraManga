@@ -6,7 +6,7 @@ const COMIC_EXTS: [&str; 8] = ["cbz", "cbr", "zip", "rar", "7z", "pdf", "cb7", "
 const SCANNERS: [&str; 6] = ["eurocomicss", "eurocomiccs", "eurocomics", "eurocomicsss", "taiga", "crg"];
 const VOLUME_MARKERS: [&str; 7] = ["tomo", "vol", "volumen", "numero", "num", "n", "nº"];
 /// Spanish/English/romaji particles ignored when matching titles by token overlap.
-const STOP: [&str; 16] = ["de", "la", "el", "los", "las", "del", "y", "the", "of", "a", "no", "wa", "to", "ga", "ni", "en"];
+const STOP: [&str; 20] = ["de", "la", "el", "los", "las", "del", "y", "the", "of", "a", "no", "wa", "to", "ga", "ni", "en", "san", "kun", "chan", "sama"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Parsed {
@@ -96,6 +96,8 @@ pub fn parse(name: &str) -> Parsed {
         Some((s, e)) if COMIC_EXTS.contains(&e.to_lowercase().as_str()) => s,
         _ => name,
     };
+    // "Buenas.Noches,.Punpun.01": dot-separated names have no spaces at all
+    let stem = if stem.contains(char::is_whitespace) { stem.to_string() } else { stem.replace('.', " ") };
     let (text, groups) = split_groups(&stem.replace('_', " "));
     let reduced = groups.iter().any(|g| norm(g).contains("reducido")) || norm(&text).contains("reducido");
     let toks: Vec<&str> = text.split_whitespace().collect();
@@ -192,8 +194,13 @@ pub fn plan_queries(titles: &[String]) -> Vec<String> {
         .collect();
     let first = |s: &Vec<String>| if s.len() == 1 || s[0].chars().count() >= 4 { s[0].clone() } else { s.iter().take(2).cloned().collect::<Vec<_>>().join(" ") };
     let hashtag = |s: &Vec<String>| format!("#{}", s.iter().map(|w| w.chars().next().map(|c| c.to_uppercase().collect::<String>() + &w[c.len_utf8()..]).unwrap_or_default()).collect::<String>());
+    // "Oyasumi Punpun" is filed as "Buenas noches Punpun": the lead word finds nothing, the closing name does.
+    // Placed right after the best lead so the query cap never cuts it.
+    let tails: Vec<String> = titles.iter().map(|t| tokens(t)).filter(|s| s.len() > 1).filter_map(|mut s| s.pop()).filter(|w| w.chars().count() >= 6).collect();
     let rounds = [
-        leads.iter().map(first).collect::<Vec<_>>(),
+        leads.iter().take(1).map(first).collect::<Vec<_>>(),
+        tails,
+        leads.iter().map(first).collect(),
         leads.iter().filter(|s| s.len() > 1).map(|s| s.join(" ")).collect(),
         leads.iter().filter(|s| s.len() > 1).map(hashtag).collect(),
     ];
@@ -278,7 +285,7 @@ mod tests {
         // Spanish title, romaji and English title of Hayate all start with the same broad query
         assert_eq!(plan_queries(&t(&["Hayate, mayordomo de combate", "Hayate no Gotoku!", "Hayate the Combat Butler"]))[0], "hayate");
         // hyphen == space: lead word, spaced title, hashtag form
-        assert_eq!(plan_queries(&t(&["Akane-banashi"])), ["akane", "akane banashi", "#AkaneBanashi"]);
+        assert_eq!(plan_queries(&t(&["Akane-banashi"])), ["akane", "banashi", "akane banashi", "#AkaneBanashi"]);
         assert_eq!(plan_queries(&t(&["Akane Banashi"])), plan_queries(&t(&["Akane-banashi"])));
         assert_eq!(plan_queries(&t(&["One Piece", "Berserk"])), ["one piece", "berserk", "#OnePiece"]);
         assert!(plan_queries(&t(&["あかね噺", "!!"])).is_empty() || plan_queries(&t(&["!!"])).is_empty());
@@ -312,5 +319,22 @@ mod tests {
     fn comic_file_detection() {
         assert!(is_comic_file("x.CBR", None) && is_comic_file("x.bin", Some("application/x-rar-compressed")));
         assert!(!is_comic_file("cover.jpg", Some("image/jpeg")));
+    }
+
+    #[test]
+    fn localised_titles_find_closing_name() {
+        let q = plan_queries(&["Good Night Punpun".to_string(), "Oyasumi Punpun".to_string(), "Goodnight Punpun".to_string(), "Ijiranaide, Nagatoro-san".to_string(), "Don't Toy with Me, Miss Nagatoro".to_string()]);
+        assert!(q.contains(&"punpun".to_string()) && q.contains(&"nagatoro".to_string()), "{q:?}");
+        assert!(series_match("Oyasumi Punpun", "buenas noches punpun") >= MATCH_MIN);
+        assert!(series_match("Ijiranaide, Nagatoro-san", "no me rayes nagatoro") >= MATCH_MIN);
+    }
+
+    #[test]
+    fn dotted_names_share_one_series() {
+        for n in ["Buenas.Noches,.Punpun.01", "Buenas.Noches,.Punpun.10.cbz"] {
+            let p = parse(n);
+            assert_eq!(p.key, "buenas noches punpun", "{n}");
+        }
+        assert_eq!((parse("Buenas.Noches,.Punpun.01").volume, parse("Buenas.Noches,.Punpun.10.cbz").volume), (Some(1), Some(10)));
     }
 }
