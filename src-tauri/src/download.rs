@@ -138,6 +138,8 @@ pub struct Job {
     pub chapter_ids: Vec<String>,
     pub settings: Settings,
     pub cancel: Arc<AtomicBool>,
+    /// Other sources, asked where the chapters of a volume start.
+    pub refs: crate::chapters::Refs,
 }
 
 impl Job {
@@ -147,7 +149,7 @@ impl Job {
     }
 }
 
-fn same_volume(a: &str, b: &str) -> bool {
+pub(crate) fn same_volume(a: &str, b: &str) -> bool {
     let t = |s: &str| s.trim().trim_start_matches('0').to_string();
     t(a) == t(b)
 }
@@ -242,7 +244,7 @@ pub async fn run(job: Job, source: Box<dyn Source>, http: reqwest::Client, emit:
                 return ev(cid, "error", 0, 0, None, Some("Chapter no longer listed by the source; refresh the chapter list.".into()));
             };
             let r = if source.volume_based() {
-                one_volume(job, source, chapter, series_dir, emit).await
+                one_volume(job, source, http, chapter, series_dir, emit).await
             } else {
                 one_chapter(job, source, http, chapter, series_dir, cover, ev).await
             };
@@ -396,7 +398,7 @@ fn page_stream(pages: Vec<PathBuf>, opts: Option<Opts>) -> impl futures_util::St
 }
 
 /// Volume sources: download one archive, normalise it (any container, images only) and rebuild a Kobo CBZ.
-async fn one_volume(job: &Job, source: &dyn Source, ch: &Chapter, dir: &Path, emit: &(impl Fn(Progress) + Sync)) -> Res<Option<String>> {
+async fn one_volume(job: &Job, source: &dyn Source, http: &reqwest::Client, ch: &Chapter, dir: &Path, emit: &(impl Fn(Progress) + Sync)) -> Res<Option<String>> {
     let wall = std::time::Instant::now();
     let tmp = TempDir::create(Path::new(&job.settings.output_dir), &format!("{}-{}", job.id, ch.id))?;
     let archive = tmp.0.join("download.bin");
@@ -427,23 +429,35 @@ async fn one_volume(job: &Job, source: &dyn Source, ch: &Chapter, dir: &Path, em
     let pages = tokio::task::spawn_blocking(move || crate::archive::extract_pages(&a, &w)).await.map_err(|e| e.to_string())??;
     crate::timing::add("extract", t.elapsed(), std::fs::metadata(&archive).map(|m| m.len()).unwrap_or(0));
     let total = pages.len() as u32;
+    // The books have no table of contents: find the chapter starts (pictures of the same chapters in other sources).
+    let starts = if job.settings.infer_chapters == Some(true) {
+        job.refs.infer(http, &job.meta, ch.volume.as_deref().unwrap_or(&ch.number), &pages, &job.cancel, &|n, t| send("packing", n as u32, t as u32, "pages", None)).await
+    } else {
+        Vec::new()
+    };
+    if job.cancel.load(Ordering::Relaxed) {
+        return Ok(None);
+    }
     std::fs::create_dir_all(dir).map_err(|e| format!("Cannot create {}: {e}", dir.display()))?;
     let path = dir.join(crate::sources::eurocomics::volume_file_name(&job.meta.title, &ch.number));
     let mut cbz = CbzWriter::create(&path)?;
     let opts = kobo_opts(job);
     let mut results = page_stream(pages, opts);
     let mut n = 0;
+    let mut first_out: Vec<u32> = Vec::new(); // output page index of each input page: spreads split in two
     while let Some(r) = results.next().await {
         if job.cancel.load(Ordering::Relaxed) {
             return Ok(None);
         }
+        first_out.push(cbz.pages());
         for page in r.map_err(|e| e.to_string())?? {
             crate::timing::time("cbz write", || cbz.add_page(&page))?;
         }
         n += 1;
         send("packing", n, total, "pages", None);
     }
-    let xml = build_info(&job.meta, ch, &job.settings, job.rtl(), true, cbz.pages());
+    let marks: Vec<(u32, String)> = starts.iter().filter_map(|s| Some((*first_out.get(s.page)?, format!("Chapter {}", s.number)))).collect();
+    let xml = comicinfo::with_bookmarks(build_info(&job.meta, ch, &job.settings, job.rtl(), true, cbz.pages()), &marks);
     cbz.finish(&xml)?;
     crate::timing::report(&format!("volume {} ({} pages)", ch.number, total), wall.elapsed());
     Ok(Some(path.to_string_lossy().into_owned()))

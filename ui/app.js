@@ -618,6 +618,34 @@ function rangeText(chs, vol) {
   return `${One}s ${chs[0].number ?? '?'} to ${chs.at(-1).number ?? '?'}`;
 }
 
+// Volumes come without a table of contents. Resolves { answer, remember }; Escape counts as "no, this time".
+function askInfer() {
+  const modal = $('#inferModal'), back = $('#inferBackdrop'), opener = document.activeElement;
+  $('#inferRemember').checked = false;
+  return new Promise((resolve) => {
+    const done = (answer, remember) => {
+      modal.inert = true; modal.classList.remove('open'); back.hidden = true;
+      modal.removeEventListener('keydown', key);
+      opener?.focus?.();
+      resolve({ answer, remember });
+    };
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); done(false, false); } };
+    modal.addEventListener('keydown', key);
+    $('#inferYes').onclick = () => done(true, $('#inferRemember').checked);
+    $('#inferNo').onclick = () => done(false, $('#inferRemember').checked);
+    modal.inert = false; modal.classList.add('open'); back.hidden = false;
+    $('#inferNo').focus();
+  });
+}
+
+async function saveInfer(v) {
+  const next = { ...S.settings, inferChapters: v };
+  // Telegram keys change only through tg_set_credentials; the backend keeps the stored ones.
+  delete next.telegramApiId; delete next.telegramApiHash; delete next.eurocomicsUrl; delete next.telegramChannel;
+  await invoke('set_settings', { settings: next });
+  S.settings = { ...S.settings, ...next };
+}
+
 async function download() {
   const x = S.sources?.[S.src];
   const chs = S.chapters.filter((c) => S.sel.has(c.id));
@@ -625,12 +653,23 @@ async function download() {
   const b = $('#dl');
   b.disabled = true;
   try {
+    let infer = null; // only volumes lack a table of contents
+    if (isVol()) {
+      infer = S.settings?.inferChapters ?? null;
+      if (infer === null) {
+        const r = await askInfer();
+        infer = r.answer;
+        if (r.remember) {
+          try { await saveInfer(infer); } catch (e) { fail('Settings not saved', String(e), 'Check that the output folder exists and can be written to'); }
+        }
+      }
+    }
     const pack = chs.length > 1 && !isVol() && $('#pack')?.checked;
     const parts = pack && !$('#splitRow').hidden ? Number($('#parts').value) || 1 : 1;
     // balanced contiguous slices, one packed book (job) each
     for (let k = 0, from = 0; k < parts; k++) {
       const part = chs.slice(from, from += Math.ceil((chs.length - from) / (parts - k)));
-      const jobId = await invoke('start_download', { manga: S.manga, source: x.source, sourceId: x.sourceId, chapterIds: part.map((c) => c.id), lang: x.lang || null, pack: !!pack });
+      const jobId = await invoke('start_download', { manga: S.manga, source: x.source, sourceId: x.sourceId, chapterIds: part.map((c) => c.id), lang: x.lang || null, pack: !!pack, infer });
       addJob(jobId, S.manga, part, isVol());
     }
     S.sel.clear(); syncChapters();
@@ -845,6 +884,7 @@ function openSheet(section) {
   f.lang.replaceChildren(...(LANGS.includes(s.lang) ? LANGS : [s.lang, ...LANGS]).map((l) => h('option', { value: l, text: langName(l) })));
   f.lang.value = s.lang;
   f.rtl.value = s.rtl == null ? 'auto' : s.rtl ? 'rtl' : 'ltr';
+  f.inferChapters.value = s.inferChapters == null ? 'ask' : s.inferChapters ? 'yes' : 'no';
   f.uiLang.value = uiLang();
   for (const k of ['grayscale', 'splitSpreads', 'cropMargins', 'preferListadoManga', 'packSingle', 'minorUpdates', 'showAdult', 'hideEcchi']) f[k].checked = !!s[k];
   sheetGenres = new Set(s.favGenres || []);
@@ -893,6 +933,7 @@ $('#settingsForm').addEventListener('submit', async (e) => {
     ...S.settings, // keeps fields this form does not edit
     outputDir: f.outputDir.value.trim(), device: f.device.value, lang: f.lang.value,
     rtl: f.rtl.value === 'auto' ? null : f.rtl.value === 'rtl',
+    inferChapters: f.inferChapters.value === 'ask' ? null : f.inferChapters.value === 'yes',
     grayscale: f.grayscale.checked, splitSpreads: f.splitSpreads.checked, cropMargins: f.cropMargins.checked, preferListadoManga: f.preferListadoManga.checked, packSingle: f.packSingle.checked, minorUpdates: f.minorUpdates.checked, showAdult: f.showAdult.checked, hideEcchi: f.hideEcchi.checked, favGenres: [...sheetGenres],
     telegramChannels: parseChannels(f.telegramChannels.value), suwayomiUrl: f.suwayomiUrl.value.trim(), batoUrl: f.batoUrl.value.trim(),
   };
@@ -1076,7 +1117,7 @@ renderEmpty(); loadFeed(); renderPanel(); setView('search'); syncPanel();
 $('#queue').append(h('div', { class: 'empty', id: 'queue-empty' }, h('h2', { text: 'Nothing downloading yet' }),
   h('p', { text: 'Pick a manga, choose its chapters, then press Download.' })));
 listen('download-progress', onProgress);
-S.settings = { outputDir: '', device: '', grayscale: true, splitSpreads: true, cropMargins: true, rtl: null, preferListadoManga: true, showAdult: false, hideEcchi: false, lang: 'en', telegramChannels: ['Eurocomicss', 'Junior'], suwayomiUrl: '', batoUrl: '' };
+S.settings = { outputDir: '', device: '', grayscale: true, splitSpreads: true, cropMargins: true, rtl: null, preferListadoManga: true, showAdult: false, hideEcchi: false, lang: 'en', telegramChannels: ['Eurocomicss', 'Junior'], suwayomiUrl: '', batoUrl: '', inferChapters: null };
 try {
   [S.settings, S.devices] = await Promise.all([invoke('get_settings'), invoke('list_devices')]);
 } catch (e) {

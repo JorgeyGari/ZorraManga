@@ -1,5 +1,6 @@
 mod anilist;
 mod archive;
+mod chapters;
 mod comicinfo;
 mod download;
 mod home;
@@ -158,7 +159,7 @@ async fn get_metadata(state: State<'_, AppState>, manga: Manga, lang: Option<Str
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)] // Tauri command args mirror the JS invoke payload
-async fn start_download(app: tauri::AppHandle, state: State<'_, AppState>, manga: Manga, source: String, source_id: String, chapter_ids: Vec<String>, lang: Option<String>, pack: Option<bool>) -> Res<String> {
+async fn start_download(app: tauri::AppHandle, state: State<'_, AppState>, manga: Manga, source: String, source_id: String, chapter_ids: Vec<String>, lang: Option<String>, pack: Option<bool>, infer: Option<bool>) -> Res<String> {
     let mut settings = state.settings();
     // The language picked in the download panel: chapters are listed, tagged and matched to metadata in it.
     if let Some(l) = lang.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
@@ -167,6 +168,10 @@ async fn start_download(app: tauri::AppHandle, state: State<'_, AppState>, manga
     // The panel's "pack into one book" choice for this download wins over the saved default.
     if let Some(p) = pack {
         settings.pack_single = p;
+    }
+    // The answer given for this download (or the saved one) decides whether volumes get chapter bookmarks.
+    if infer.is_some() {
+        settings.infer_chapters = infer;
     }
     if settings.output_dir.trim().is_empty() {
         return Err("Set an output folder in Settings before downloading.".into());
@@ -184,6 +189,7 @@ async fn start_download(app: tauri::AppHandle, state: State<'_, AppState>, manga
     for c in &chapter_ids {
         emit(model::Progress::new(&id, c, "queued"));
     }
+    let refs = chapters::Refs::new(sources::all(&state.http, &settings, &state.eurocomics));
     let http = state.http.clone();
     let done_id = id.clone();
     let job_id = id.clone();
@@ -193,7 +199,7 @@ async fn start_download(app: tauri::AppHandle, state: State<'_, AppState>, manga
         let meta = tokio::time::timeout(std::time::Duration::from_secs(90), st.metadata.get_cached(&manga, settings.lang.split('-').next().unwrap_or("en"), settings.prefer_listado_manga))
             .await
             .unwrap_or_else(|_| metadata::from_manga(&manga));
-        let job = download::Job { id: job_id, meta, source_id, chapter_ids, settings, cancel };
+        let job = download::Job { id: job_id, meta, source_id, chapter_ids, settings, cancel, refs };
         download::run(job, src, http, emit).await;
         app.state::<AppState>().jobs.lock().expect("jobs lock").remove(&done_id);
     });

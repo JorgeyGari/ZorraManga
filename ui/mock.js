@@ -43,7 +43,7 @@ const MANGA = RAW.map(([title, titleNative, year, status, chapters, volumes, des
 let settings = {
   outputDir: '/home/you/Manga', device: 'clara-hd', grayscale: true, splitSpreads: true, cropMargins: true, rtl: null,
   preferListadoManga: true, lang: 'en', telegramApiId: null, telegramApiHash: null, telegramChannels: ['Eurocomicss', 'Junior'],
-  suwayomiUrl: 'http://localhost:4567', batoUrl: '',
+  suwayomiUrl: 'http://localhost:4567', batoUrl: '', inferChapters: null,
 };
 
 const CREDITS = [

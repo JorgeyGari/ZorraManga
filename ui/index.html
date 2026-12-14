@@ -102,6 +102,13 @@
         <option value="ltr">Left to right</option>
       </select>
     </label>
+    <label class="field wide">Chapters in books without a table of contents
+      <select name="inferChapters">
+        <option value="ask">Ask me each time</option>
+        <option value="no">Never look for them</option>
+        <option value="yes">Always look for them</option>
+      </select>
+    </label>
     <div class="checks">
       <label class="check"><input type="checkbox" name="grayscale"><span class="mini"></span>Grayscale</label>
       <label class="check"><input type="checkbox" name="splitSpreads"><span class="mini"></span>Split spreads</label>
@@ -145,6 +152,17 @@
   <div class="actions">
     <button type="button" id="updGo" class="pill primary">Update</button>
     <button type="button" id="updLater" class="pill ghost">Later</button>
+  </div>
+</div>
+
+<div id="inferBackdrop" class="backdrop" hidden></div>
+<div id="inferModal" class="sheet update" role="alertdialog" aria-modal="true" aria-labelledby="inferText" aria-describedby="inferHint" inert>
+  <p id="inferText">This book has no table of contents. Look for its chapters by comparing its pages with other sources?</p>
+  <p id="inferHint" class="hint">This can take a few extra minutes per book, and a chapter may be missed.</p>
+  <label class="check"><input type="checkbox" id="inferRemember"><span class="mini"></span>Don't ask me again (and save my preference)</label>
+  <div class="actions">
+    <button type="button" id="inferYes" class="pill primary">Yes, find chapters</button>
+    <button type="button" id="inferNo" class="pill ghost">No, skip</button>
   </div>
 </div>
 
