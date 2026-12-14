@@ -2,7 +2,7 @@
 
 ZorraManga works without Telegram. The Eurocomics source stays off until you add your Telegram keys.
 
-Eurocomics is a set of members-only Telegram chats. The default chats are `Eurocomicsss` and `Junior`. Each chat has one `.cbz` or `.cbr` file per volume. ZorraManga signs in as **you**, like Telegram Desktop does. It searches the chats and downloads the volume files.
+Eurocomics is a set of members-only Telegram chats. The default chats are `Eurocomicss` and `Junior`. Each chat has one `.cbz` or `.cbr` file per volume. ZorraManga signs in as **you**, like Telegram Desktop does. It searches the chats and downloads the volume files.
 
 ## 1. Get your api_id and api_hash
 
