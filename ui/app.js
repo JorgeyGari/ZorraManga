@@ -1,6 +1,7 @@
 import { invoke, listen, mocked, openExternal } from './api.js';
 import { startI18n, setUiLang, uiLang, t } from './i18n.js';
 import { mascot } from './mascot.js';
+import { NOTES } from './whatsnew.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -1108,6 +1109,36 @@ async function checkUpdate() {
   $('#updGo').focus();
 }
 
+/* ---------- what's new ---------- */
+const SEEN_KEY = 'seenVersion';
+// Shown once per new version to people who already use the app; first installs get the setup wizard instead.
+// Resolves when the dialog is closed (at once when there is nothing to show).
+function showWhatsNew(version, firstRun) {
+  const seen = localStorage.getItem(SEEN_KEY);
+  if (!version || seen === version) return Promise.resolve();
+  localStorage.setItem(SEEN_KEY, version);
+  const lines = NOTES[version];
+  if (firstRun || !lines) return Promise.resolve();
+  const modal = $('#newModal'), back = $('#newBackdrop'), ok = $('#newOk');
+  $('#newTitle').textContent = `What's new in ${version}`;
+  put($('#newList'), lines.map((l) => h('li', { text: l })));
+  const opener = document.activeElement;
+  return new Promise((done) => {
+    const close = () => {
+      modal.inert = true; modal.classList.remove('open'); back.hidden = true;
+      modal.removeEventListener('keydown', key);
+      opener?.focus?.();
+      done();
+    };
+    // one button: Escape and Enter close, Tab stays inside
+    const key = (e) => { if (e.key === 'Escape') close(); else if (e.key === 'Tab') { e.preventDefault(); ok.focus(); } };
+    modal.addEventListener('keydown', key);
+    ok.onclick = close;
+    modal.inert = false; modal.classList.add('open'); back.hidden = false;
+    ok.focus();
+  });
+}
+
 /* ---------- boot ---------- */
 $('#searchForm').addEventListener('submit', (e) => { e.preventDefault(); search(1); });
 $('#q').addEventListener('input', () => { if (!$('#q').value.trim() && S.results.length) { S.results = []; S.hasNext = false; renderEmpty(); } });
@@ -1124,6 +1155,9 @@ try {
   fail('Could not load settings', String(e), 'Restart the app; default options are used until then');
 }
 refreshTg();
-if (!localStorage.getItem(SETUP_KEY)) openWizard();
-invoke('app_version').then((v) => { $('#appVersion').textContent = `Version ${v}`; }, () => {});
+const firstRun = !localStorage.getItem(SETUP_KEY);
+if (firstRun) openWizard();
+const version = await invoke('app_version').catch(() => '');
+if (version) $('#appVersion').textContent = `Version ${version}`;
+await showWhatsNew(version, firstRun); // before the update offer
 checkUpdate();

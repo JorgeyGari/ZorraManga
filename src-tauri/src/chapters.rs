@@ -158,12 +158,15 @@ struct Series {
     langs: Vec<String>,
 }
 
+/// Chapter lists by (source index, series id and language).
+type Lists = HashMap<(usize, String), Arc<Vec<Chapter>>>;
+
 /// The other sources of a download job: where the chapters of a series start, per volume.
 /// Caches series, chapter lists and page hashes, so later volumes of the job cost little.
 pub struct Refs {
     sources: Vec<Box<dyn Source>>,
     series: Mutex<HashMap<usize, Option<Series>>>,
-    lists: Mutex<HashMap<(usize, String), Arc<Vec<Chapter>>>>,
+    lists: Mutex<Lists>,
     hashes: Mutex<HashMap<String, Vec<u64>>>,
 }
 
@@ -229,7 +232,7 @@ impl Refs {
 
     /// 1. the chapters this source files under the volume (fails when regions cut volumes differently);
     /// 2. no volume info or no match: find the volume among all chapters by its pictures.
-    async fn from_source(&self, http: &reqwest::Client, i: usize, meta: &Metadata, volume: &str, hashes: &[Option<u64>], cancel: &AtomicBool) -> Option<Vec<Start>> {
+    async fn starts_from(&self, http: &reqwest::Client, i: usize, meta: &Metadata, volume: &str, hashes: &[Option<u64>], cancel: &AtomicBool) -> Option<Vec<Start>> {
         let s = self.series(i, meta).await?;
         for lang in s.langs.iter().take(3) {
             let Some(list) = self.list(i, &s, lang).await else { continue };
@@ -322,7 +325,7 @@ impl Refs {
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
-            if let Some(s) = tokio::time::timeout(Duration::from_secs(180), self.from_source(http, i, meta, volume, &hashes, cancel)).await.ok().flatten() {
+            if let Some(s) = tokio::time::timeout(Duration::from_secs(180), self.starts_from(http, i, meta, volume, &hashes, cancel)).await.ok().flatten() {
                 return s;
             }
             with_series += self.series(i, meta).await.is_some() as usize;
