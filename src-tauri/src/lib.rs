@@ -1,5 +1,6 @@
 mod anilist;
 mod archive;
+mod chapters;
 mod comicinfo;
 mod download;
 mod home;
