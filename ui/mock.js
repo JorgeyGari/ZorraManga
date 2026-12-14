@@ -115,7 +115,7 @@ let tg = { state: 'needs-credentials', phone: null, error: null };
 // tg_status: ready connects to the configured chats it can find; a missing one is a soft warning, never a state change
 function tgOut() {
   if (tg.state !== 'ready') return { ...tg, channel: null, channels: [] };
-  const known = new URLSearchParams(globalThis.location?.search).get('tg') === 'warn' ? ['eurocomicsss'] : ['eurocomicsss', 'junior'];
+  const known = new URLSearchParams(globalThis.location?.search).get('tg') === 'warn' ? ['eurocomicss'] : ['eurocomicss', 'junior'];
   const want = settings.telegramChannels || [];
   const ok = want.filter((c) => known.includes(c.toLowerCase())), miss = want.filter((c) => !known.includes(c.toLowerCase()));
   return { state: 'ready', phone: tg.phone, channels: ok, channel: ok.join(', ') || null, error: miss.length ? `${miss.map((c) => `"${c}"`).join(', ')} not found in your chats. Join ${miss.length > 1 ? 'them' : 'it'} in Telegram or fix the name.` : null };
@@ -296,7 +296,7 @@ export async function invoke(cmd, args = {}) {
       tg = { ...tg, state: 'ready', error: null };
       return null;
     case 'tg_logout': await wait(300); tg = { state: 'needs-login', phone: null, channel: null, error: null }; return null;
-    case 'app_version': return '1.0.0';
+    case 'app_version': return '1.2.0';
     case 'check_update': return null;
     case 'list_devices': return DEVICES;
     case 'get_settings': return { ...settings };
