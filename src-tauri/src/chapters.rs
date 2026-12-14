@@ -24,6 +24,8 @@ const MAX_DIST: u32 = 14;
 const REF_PAGES: usize = 2;
 /// Chapters fetched at most while looking for any chapter of the volume (4 at a time), per source.
 const MAX_PROBES: usize = 60;
+/// Chapters in a row that may fail to match inside a volume before the search on that side ends.
+const MAX_SKIPS: usize = 1;
 /// Sources with the series tried per volume.
 const MAX_SOURCES: usize = 3;
 
@@ -109,23 +111,32 @@ fn probe_order(n: usize, est: usize) -> Vec<usize> {
 }
 
 /// From a chapter known to start on page `ja`, walks to both sides while the neighbours start at rising pages.
+/// One chapter in a row may be skipped (no match, or a start in the wrong place); two end the walk on that side.
 async fn grow<F, Fut>(a: usize, ja: usize, n: usize, mut at: F) -> Vec<(usize, usize)>
 where
     F: FnMut(usize) -> Fut,
     Fut: std::future::Future<Output = Option<usize>>,
 {
     let mut out = vec![(a, ja)];
-    let mut lo = ja;
+    let (mut lo, mut misses) = (ja, 0);
     for i in (0..a).rev() {
         match at(i).await {
-            Some(j) if j < lo => (out.push((i, j)), lo = j),
+            Some(j) if j < lo => {
+                out.push((i, j));
+                (lo, misses) = (j, 0);
+            }
+            _ if misses < MAX_SKIPS => misses += 1,
             _ => break,
         };
     }
-    let mut hi = ja;
+    let (mut hi, mut misses) = (ja, 0);
     for i in a + 1..n {
         match at(i).await {
-            Some(j) if j > hi => (out.push((i, j)), hi = j),
+            Some(j) if j > hi => {
+                out.push((i, j));
+                (hi, misses) = (j, 0);
+            }
+            _ if misses < MAX_SKIPS => misses += 1,
             _ => break,
         };
     }
@@ -345,8 +356,19 @@ mod tests {
         // chapters 3..=5 start on pages 10, 20, 30; chapter 2 is in the previous volume, 6 looks like page 5
         let at = |k: usize| async move { [None, None, None, Some(10), Some(20), Some(30), Some(5)][k] };
         assert_eq!(grow(4, 20, 7, at).await, [(3, 10), (4, 20), (5, 30)]);
-        let wrong = |k: usize| async move { [Some(50), Some(20)][k] }; // chapter 0 starts after chapter 1: stop
+        let wrong = |k: usize| async move { [Some(50), Some(20)][k] }; // chapter 0 starts after chapter 1: skipped
         assert_eq!(grow(1, 20, 2, wrong).await, [(1, 20)]);
+    }
+
+    #[tokio::test]
+    async fn skips_one_miss_but_not_two() {
+        let one = |k: usize| async move { [Some(10), None, Some(30), Some(40), Some(5), Some(60)][k] };
+        // 1 has no match (skipped), 0 starts before 2: kept; 4 starts before 3 (skipped), 5 after it: kept
+        assert_eq!(grow(2, 30, 6, one).await, [(0, 10), (2, 30), (3, 40), (5, 60)]);
+        let two = |k: usize| async move { [Some(10), None, None, Some(30), None, None, Some(70)][k] };
+        assert_eq!(grow(3, 30, 7, two).await, [(3, 30)]);
+        let order = |k: usize| async move { [Some(50), Some(5), Some(20)][k] }; // 0 would start after 1's successor 2: dropped
+        assert_eq!(grow(0, 50, 3, order).await, [(0, 50)]);
     }
 
     #[test]
