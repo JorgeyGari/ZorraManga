@@ -54,18 +54,25 @@ pub fn dhash(bytes: &[u8]) -> Option<u64> {
 }
 
 fn dist(a: Option<u64>, b: u64) -> u32 {
-    a.map_or(64, |a| (a ^ b).count_ones())
+    a.filter(|&a| !flat(a)).map_or(64, |a| (a ^ b).count_ones())
 }
 
-/// A page too flat (blank, solid) says nothing: any two of them look alike.
+/// A page too plain (blank, mostly white) says nothing: any two of them look alike. Real pages have 25-40 set
+/// bits; a blank last page of a book matched a reference page with 15 at distance 11.
 fn flat(h: u64) -> bool {
-    !(6..=58).contains(&h.count_ones())
+    !(16..=48).contains(&h.count_ones())
 }
 
-/// Page that the chapter opens on: the nearest page to the first of its `hs` that is close enough
-/// (earlier reference pages win), earliest page on ties.
+/// Page that the chapter opens on. Every reference page `k` is looked up; the closest match wins (earlier `k`
+/// on ties) and the chapter starts `k` pages before it, as in the source. `None` when nothing is close enough.
 fn find_page(pages: &[Option<u64>], hs: &[u64]) -> Option<usize> {
-    hs.iter().filter(|&&h| !flat(h)).filter_map(|&h| pages.iter().enumerate().map(|(j, &p)| (dist(p, h), j)).min()).find(|&(d, _)| d <= MAX_DIST).map(|(_, j)| j)
+    hs.iter()
+        .enumerate()
+        .filter(|(_, &h)| !flat(h))
+        .filter_map(|(k, &h)| pages.iter().enumerate().map(|(j, &p)| (dist(p, h), k, j)).min())
+        .filter(|&(d, ..)| d <= MAX_DIST)
+        .min()
+        .map(|(_, k, j)| j.saturating_sub(k))
 }
 
 /// First page of every chapter, given the hashes of its first reference pages. `None` unless every chapter
@@ -213,11 +220,12 @@ impl Refs {
                 continue;
             }
             let hs = join_all(sel.iter().map(|c| self.firsts(http, i, c))).await;
-            if let Some(p) = locate(hashes, &hs) {
+            if let Some(p) = locate(hashes, &hs).filter(|p| p.len() >= 2) {
                 return Some(p.into_iter().zip(sel).map(|(page, c)| Start { page, number: c.number.clone() }).collect());
             }
             break;
         }
+        // a tagged volume of one chapter is as doubtful as one hit alone: search by pictures instead
         let list = self.list(i, &s, s.langs.first()?).await?;
         let n = list.len();
         let est = match (volume.trim().parse::<f64>(), meta.volumes) {
@@ -343,7 +351,8 @@ mod tests {
 
     #[test]
     fn blank_pages_never_match() {
-        assert_eq!(find_page(&[Some(0), Some(u64::MAX)], &[0, u64::MAX]), None);
+        // 15 set bits against a 6-bit page: distance 9, but both are too plain to prove anything
+        assert_eq!(find_page(&[Some(0b111111), Some(u64::MAX)], &[0x7fff, u64::MAX]), None);
     }
 
     #[test]
@@ -353,7 +362,29 @@ mod tests {
         assert_eq!(locate(&pages, &[chap(1), chap(4)]), Some(vec![0, 3]));
         assert_eq!(locate(&pages, &[chap(4), chap(1)]), None);
         assert_eq!(locate(&pages, &[chap(1), chap(40)]), None); // chapter not in the book
-        // a credit page that the book lacks: the second reference page still finds the start
-        assert_eq!(locate(&pages, &[vec![dhash(&art(99, 0, 70)).unwrap(), chap(3)[0]]]), Some(vec![2]));
+        // the first reference page is lettered too differently: the second one finds the start a page earlier
+        assert_eq!(locate(&pages, &[vec![dhash(&art(99, 0, 70)).unwrap(), chap(4)[0]]]), Some(vec![2]));
+    }
+
+    /// Live: `PUNPUN_CBZ=<volume 1 file> cargo test live_punpun -- --ignored --nocapture`.
+    #[tokio::test]
+    #[ignore]
+    async fn live_punpun() {
+        let cbz = std::env::var("PUNPUN_CBZ").expect("PUNPUN_CBZ");
+        let work = std::env::temp_dir().join("punpun-live");
+        let _ = std::fs::remove_dir_all(&work);
+        std::fs::create_dir_all(&work).unwrap();
+        let pages = crate::archive::extract_pages(std::path::Path::new(&cbz), &work).unwrap();
+        let http = crate::http::client();
+        let tg = std::sync::Arc::new(crate::telegram::Telegram::new(work.clone(), None, vec![]));
+        let euro = crate::sources::eurocomics::Eurocomics::new(tg);
+        let refs = Refs::new(crate::sources::all(&http, &crate::settings::defaults(&work), &euro));
+        let meta = Metadata { title: "Buenas noches, Punpun".into(), title_original: "Oyasumi Punpun".into(), alt_titles: vec!["Goodnight Punpun".into(), "Good Night Punpun".into()], volumes: Some(13), ..Default::default() };
+        let t = std::time::Instant::now();
+        let got = refs.infer(&http, &meta, "1", &pages, &AtomicBool::new(false), &|n, t| if n % 50 == 0 || n == t { eprintln!("hashed {n}/{t}") }).await;
+        eprintln!("{} pages, {:?}", pages.len(), t.elapsed());
+        for s in &got {
+            eprintln!("chapter {} starts on page {} ({})", s.number, s.page, pages[s.page].file_name().unwrap().to_string_lossy());
+        }
     }
 }
