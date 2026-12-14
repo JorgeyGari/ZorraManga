@@ -1,11 +1,13 @@
 //! Chapter starts of a volume that came without a table of contents (Eurocomics books).
 use crate::download::same_volume;
 use crate::metadata::Metadata;
-use crate::model::{Res, SourceMatch};
-use crate::sources::{mangadex::MangaDex, sort_chapters, Source};
+use crate::model::{Chapter, SourceMatch};
+use crate::sources::{sort_chapters, Source};
 use futures_util::{future::join_all, stream, StreamExt};
 use image::{imageops, GrayImage};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -20,6 +22,10 @@ pub struct Start {
 const MAX_DIST: u32 = 14;
 /// Reference pages per chapter: the first one may be a credit page that the book does not have.
 const REF_PAGES: usize = 2;
+/// Chapters fetched at most while looking for any chapter of the volume (4 at a time), per source.
+const MAX_PROBES: usize = 60;
+/// Sources with the series tried per volume.
+const MAX_SOURCES: usize = 3;
 
 fn trim_margins(img: &GrayImage) -> GrayImage {
     let (w, h) = img.dimensions();
@@ -51,55 +57,213 @@ fn dist(a: Option<u64>, b: u64) -> u32 {
     a.map_or(64, |a| (a ^ b).count_ones())
 }
 
+/// A page too flat (blank, solid) says nothing: any two of them look alike.
+fn flat(h: u64) -> bool {
+    !(6..=58).contains(&h.count_ones())
+}
+
+/// Page that the chapter opens on: the nearest page to the first of its `hs` that is close enough
+/// (earlier reference pages win), earliest page on ties.
+fn find_page(pages: &[Option<u64>], hs: &[u64]) -> Option<usize> {
+    hs.iter().filter(|&&h| !flat(h)).filter_map(|&h| pages.iter().enumerate().map(|(j, &p)| (dist(p, h), j)).min()).find(|&(d, _)| d <= MAX_DIST).map(|(_, j)| j)
+}
+
 /// First page of every chapter, given the hashes of its first reference pages. `None` unless every chapter
 /// is found and the starts rise strictly (a wrong series or a different cut of the book shows up here).
-pub fn locate(pages: &[Option<u64>], chapters: &[Vec<u64>]) -> Option<Vec<usize>> {
+fn locate(pages: &[Option<u64>], chapters: &[Vec<u64>]) -> Option<Vec<usize>> {
     let mut out: Vec<usize> = Vec::new();
     for hs in chapters {
-        let best = hs.iter().filter_map(|&h| pages.iter().enumerate().map(|(j, &p)| (dist(p, h), j)).min()).find(|&(d, _)| d <= MAX_DIST)?;
-        if out.last().is_some_and(|&l| best.1 <= l) {
+        let j = find_page(pages, hs)?;
+        if out.last().is_some_and(|&l| j <= l) {
             return None;
         }
-        out.push(best.1);
+        out.push(j);
     }
     (!out.is_empty()).then_some(out)
 }
 
-/// Chapters of `volume` on MangaDex (any language, English first) with their first pages as image bytes.
-/// A chapter whose pages cannot be fetched keeps its number and gets no images.
-async fn reference(http: &reqwest::Client, meta: &Metadata, volume: &str) -> Res<Vec<(String, Vec<Vec<u8>>)>> {
-    let md = MangaDex::new(http.clone());
-    let mut titles: Vec<&String> = Vec::new();
+/// Distinct Latin-script titles of the series: file names and most chapter sites use those.
+fn titles(meta: &Metadata) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
     for t in [&meta.title, &meta.title_original].into_iter().chain(&meta.alt_titles) {
-        if !t.is_empty() && t.chars().all(|c| (c as u32) < 0x250) && !titles.contains(&t) {
-            titles.push(t);
+        if !t.is_empty() && t.chars().all(|c| (c as u32) < 0x250) && !v.contains(t) {
+            v.push(t.clone());
         }
     }
-    for t in titles.into_iter().take(3) {
-        let hits = md.search(std::slice::from_ref(t), "en").await?;
-        let Some(sid) = hits.first().map(|m| m.source_id.clone()) else { continue };
-        let mut langs: Vec<&SourceMatch> = hits.iter().filter(|m| m.source_id == sid).collect();
-        langs.sort_by_key(|m| (m.lang != "en", std::cmp::Reverse(m.chapter_count)));
-        for m in langs.into_iter().take(3) {
-            let mut chs = md.chapters(&sid, &m.lang).await?;
-            chs.retain(|c| c.volume.as_deref().is_some_and(|v| same_volume(v, volume)));
-            if chs.is_empty() {
+    v
+}
+
+/// Chapter indices to probe, nearest to `est` first, every second one: a volume holds at least two chapters
+/// in practice, so one probe lands in it.
+fn probe_order(n: usize, est: usize) -> Vec<usize> {
+    let mut v: Vec<usize> = (0..n).filter(|i| i.abs_diff(est) % 2 == 0).collect();
+    v.sort_by_key(|i| i.abs_diff(est));
+    v
+}
+
+/// From a chapter known to start on page `ja`, walks to both sides while the neighbours start at rising pages.
+async fn grow<F, Fut>(a: usize, ja: usize, n: usize, mut at: F) -> Vec<(usize, usize)>
+where
+    F: FnMut(usize) -> Fut,
+    Fut: std::future::Future<Output = Option<usize>>,
+{
+    let mut out = vec![(a, ja)];
+    let mut lo = ja;
+    for i in (0..a).rev() {
+        match at(i).await {
+            Some(j) if j < lo => (out.push((i, j)), lo = j),
+            _ => break,
+        };
+    }
+    let mut hi = ja;
+    for i in a + 1..n {
+        match at(i).await {
+            Some(j) if j > hi => (out.push((i, j)), hi = j),
+            _ => break,
+        };
+    }
+    out.sort_unstable();
+    out
+}
+
+#[derive(Clone)]
+struct Series {
+    sid: String,
+    /// Languages of the series, English first, then the most chapters.
+    langs: Vec<String>,
+}
+
+/// The other sources of a download job: where the chapters of a series start, per volume.
+/// Caches series, chapter lists and page hashes, so later volumes of the job cost little.
+pub struct Refs {
+    sources: Vec<Box<dyn Source>>,
+    series: Mutex<HashMap<usize, Option<Series>>>,
+    lists: Mutex<HashMap<(usize, String), Arc<Vec<Chapter>>>>,
+    hashes: Mutex<HashMap<String, Vec<u64>>>,
+}
+
+impl Refs {
+    /// Volume archives cannot tell where chapters start, so they are left out; MangaDex goes first.
+    pub fn new(mut sources: Vec<Box<dyn Source>>) -> Self {
+        sources.retain(|s| !s.volume_based());
+        sources.sort_by_key(|s| s.id() != "mangadex");
+        Self { sources, series: Default::default(), lists: Default::default(), hashes: Default::default() }
+    }
+
+    async fn series(&self, i: usize, meta: &Metadata) -> Option<Series> {
+        if let Some(s) = self.series.lock().expect("refs lock").get(&i) {
+            return s.clone();
+        }
+        let mut found = None;
+        for t in titles(meta).into_iter().take(2) {
+            let Ok(Ok(hits)) = tokio::time::timeout(Duration::from_secs(8), self.sources[i].search(std::slice::from_ref(&t), "en")).await else { continue };
+            let Some(sid) = hits.first().map(|m| m.source_id.clone()) else { continue };
+            let mut same: Vec<&SourceMatch> = hits.iter().filter(|m| m.source_id == sid).collect();
+            same.sort_by_key(|m| (m.lang != "en", std::cmp::Reverse(m.chapter_count)));
+            found = Some(Series { sid, langs: same.iter().map(|m| m.lang.clone()).collect() });
+            break;
+        }
+        self.series.lock().expect("refs lock").insert(i, found.clone());
+        found
+    }
+
+    async fn list(&self, i: usize, s: &Series, lang: &str) -> Option<Arc<Vec<Chapter>>> {
+        let key = (i, format!("{}/{lang}", s.sid));
+        if let Some(l) = self.lists.lock().expect("refs lock").get(&key) {
+            return Some(l.clone());
+        }
+        let mut v = tokio::time::timeout(Duration::from_secs(30), self.sources[i].chapters(&s.sid, lang)).await.ok()?.ok()?;
+        sort_chapters(&mut v);
+        let l = Arc::new(v);
+        self.lists.lock().expect("refs lock").insert(key, l.clone());
+        Some(l)
+    }
+
+    /// Hashes of the first pages of a chapter. Not cached when nothing could be fetched.
+    async fn firsts(&self, http: &reqwest::Client, i: usize, c: &Chapter) -> Vec<u64> {
+        let key = format!("{i}:{}", c.id);
+        if let Some(h) = self.hashes.lock().expect("refs lock").get(&key) {
+            return h.clone();
+        }
+        let src = &self.sources[i];
+        let mut imgs = Vec::new();
+        if let Ok(Ok(urls)) = tokio::time::timeout(Duration::from_secs(30), src.pages(&c.id)).await {
+            for u in urls.iter().take(REF_PAGES) {
+                match crate::http::get_bytes(http, u, src.referer()).await {
+                    Ok(b) => imgs.push(b),
+                    Err(_) => break,
+                }
+            }
+        }
+        let hs: Vec<u64> = tokio::task::spawn_blocking(move || imgs.iter().filter_map(|b| dhash(b)).collect()).await.unwrap_or_default();
+        if !hs.is_empty() {
+            self.hashes.lock().expect("refs lock").insert(key, hs.clone());
+        }
+        hs
+    }
+
+    /// 1. the chapters this source files under the volume (fails when regions cut volumes differently);
+    /// 2. no volume info or no match: find the volume among all chapters by its pictures.
+    async fn from_source(&self, http: &reqwest::Client, i: usize, meta: &Metadata, volume: &str, hashes: &[Option<u64>], cancel: &AtomicBool) -> Option<Vec<Start>> {
+        let s = self.series(i, meta).await?;
+        for lang in s.langs.iter().take(3) {
+            let Some(list) = self.list(i, &s, lang).await else { continue };
+            let sel: Vec<&Chapter> = list.iter().filter(|c| c.volume.as_deref().is_some_and(|v| same_volume(v, volume))).collect();
+            if sel.is_empty() {
                 continue;
             }
-            sort_chapters(&mut chs);
-            return Ok(join_all(chs.iter().map(|c| async {
-                let mut imgs = Vec::new();
-                for url in md.pages(&c.id).await.unwrap_or_default().iter().take(REF_PAGES) {
-                    match crate::http::get_bytes(http, url, None).await {
-                        Ok(b) => imgs.push(b),
-                        Err(_) => break,
-                    }
-                }
-                (c.number.clone(), imgs)
-            })).await);
+            let hs = join_all(sel.iter().map(|c| self.firsts(http, i, c))).await;
+            if let Some(p) = locate(hashes, &hs) {
+                return Some(p.into_iter().zip(sel).map(|(page, c)| Start { page, number: c.number.clone() }).collect());
+            }
+            break;
         }
+        let list = self.list(i, &s, s.langs.first()?).await?;
+        let n = list.len();
+        let est = match (volume.trim().parse::<f64>(), meta.volumes) {
+            (Ok(v), Some(t)) if t > 0 && v >= 1.0 => ((v - 1.0) / t as f64 * n as f64) as usize,
+            _ => 0,
+        };
+        let list = &list;
+        let at = move |k: usize| async move { find_page(hashes, &self.firsts(http, i, &list[k]).await) };
+        let mut anchor = None;
+        for batch in probe_order(n, est.min(n.saturating_sub(1))).chunks(4).take(MAX_PROBES / 4) {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            let found = join_all(batch.iter().map(|&k| at(k))).await;
+            if let Some(a) = batch.iter().zip(found).find_map(|(&k, j)| Some((k, j?))) {
+                anchor = Some(a);
+                break;
+            }
+        }
+        let (a, ja) = anchor?;
+        let got = grow(a, ja, n, at).await;
+        // one hit alone could be a look-alike page
+        (got.len() >= 2).then(|| got.into_iter().map(|(k, page)| Start { page, number: list[k].number.clone() }).collect())
     }
-    Err("No chapters of this volume found on MangaDex.".into())
+
+    /// Chapter starts of the volume whose pages are `pages`. Empty when no source has the chapters or the
+    /// pictures do not match; never an error: a book without a table of contents is still a good book.
+    /// `progress` gets (pages hashed, pages total).
+    pub async fn infer(&self, http: &reqwest::Client, meta: &Metadata, volume: &str, pages: &[PathBuf], cancel: &AtomicBool, progress: &(dyn Fn(usize, usize) + Sync)) -> Vec<Start> {
+        let total = pages.len();
+        let Some(hashes) = map_pages(pages, cancel, &|n| progress(n, total), |p| std::fs::read(p).ok().and_then(|b| dhash(&b))).await else { return Vec::new() };
+        let mut with_series = 0;
+        for i in 0..self.sources.len() {
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            if let Some(s) = tokio::time::timeout(Duration::from_secs(180), self.from_source(http, i, meta, volume, &hashes, cancel)).await.ok().flatten() {
+                return s;
+            }
+            with_series += self.series(i, meta).await.is_some() as usize;
+            if with_series >= MAX_SOURCES {
+                break;
+            }
+        }
+        Vec::new()
+    }
 }
 
 /// `f` on every page file, on up to one blocking task per core, results in page order.
@@ -120,17 +284,6 @@ async fn map_pages<T: Send + 'static>(pages: &[PathBuf], cancel: &AtomicBool, pr
         progress(out.len());
     }
     Some(out)
-}
-
-/// Chapter starts of the volume whose pages are `pages`. Empty when MangaDex has no reference or the pictures do
-/// not match; never an error: a book without a table of contents is still a good book.
-/// `progress` gets (pages hashed, pages total).
-pub async fn infer(http: &reqwest::Client, meta: &Metadata, volume: &str, pages: &[PathBuf], cancel: &AtomicBool, progress: &(dyn Fn(usize, usize) + Sync)) -> Vec<Start> {
-    let Some(r) = tokio::time::timeout(Duration::from_secs(90), reference(http, meta, volume)).await.ok().and_then(Result::ok) else { return Vec::new() };
-    let refs: Vec<Vec<u64>> = r.iter().map(|(_, imgs)| imgs.iter().filter_map(|b| dhash(b)).collect()).collect();
-    let total = pages.len();
-    let Some(hashes) = map_pages(pages, cancel, &|n| progress(n, total), |p| std::fs::read(p).ok().and_then(|b| dhash(&b))).await else { return Vec::new() };
-    locate(&hashes, &refs).map_or_else(Vec::new, |starts| starts.into_iter().zip(r).map(|(page, (number, _))| Start { page, number }).collect())
 }
 
 #[cfg(test)]
@@ -171,6 +324,26 @@ mod tests {
         for other in [1, 2, 3, 4, 5] {
             assert!((book ^ dhash(&art(other, 0, 60)).unwrap()).count_ones() > MAX_DIST, "seed {other}");
         }
+    }
+
+    #[test]
+    fn probes_every_second_chapter_from_the_estimate_outwards() {
+        assert_eq!(probe_order(10, 4), [4, 2, 6, 0, 8]);
+        assert_eq!(probe_order(3, 0), [0, 2]);
+    }
+
+    #[tokio::test]
+    async fn grows_while_starts_rise() {
+        // chapters 3..=5 start on pages 10, 20, 30; chapter 2 is in the previous volume, 6 looks like page 5
+        let at = |k: usize| async move { [None, None, None, Some(10), Some(20), Some(30), Some(5)][k] };
+        assert_eq!(grow(4, 20, 7, at).await, [(3, 10), (4, 20), (5, 30)]);
+        let wrong = |k: usize| async move { [Some(50), Some(20)][k] }; // chapter 0 starts after chapter 1: stop
+        assert_eq!(grow(1, 20, 2, wrong).await, [(1, 20)]);
+    }
+
+    #[test]
+    fn blank_pages_never_match() {
+        assert_eq!(find_page(&[Some(0), Some(u64::MAX)], &[0, u64::MAX]), None);
     }
 
     #[test]

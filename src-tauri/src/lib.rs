@@ -185,6 +185,7 @@ async fn start_download(app: tauri::AppHandle, state: State<'_, AppState>, manga
     for c in &chapter_ids {
         emit(model::Progress::new(&id, c, "queued"));
     }
+    let refs = chapters::Refs::new(sources::all(&state.http, &settings, &state.eurocomics));
     let http = state.http.clone();
     let done_id = id.clone();
     let job_id = id.clone();
@@ -194,7 +195,7 @@ async fn start_download(app: tauri::AppHandle, state: State<'_, AppState>, manga
         let meta = tokio::time::timeout(std::time::Duration::from_secs(90), st.metadata.get_cached(&manga, settings.lang.split('-').next().unwrap_or("en"), settings.prefer_listado_manga))
             .await
             .unwrap_or_else(|_| metadata::from_manga(&manga));
-        let job = download::Job { id: job_id, meta, source_id, chapter_ids, settings, cancel };
+        let job = download::Job { id: job_id, meta, source_id, chapter_ids, settings, cancel, refs };
         download::run(job, src, http, emit).await;
         app.state::<AppState>().jobs.lock().expect("jobs lock").remove(&done_id);
     });
